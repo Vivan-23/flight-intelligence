@@ -1,0 +1,13 @@
+.env
+__pycache__/
+*.py[cod]
+.venv/
+
+# Data
+data/
+
+# .NET / Build outputs
+**/bin/
+**/obj/
+**/.vs/
+*.user

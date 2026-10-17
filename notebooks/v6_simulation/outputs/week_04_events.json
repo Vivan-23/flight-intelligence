@@ -1,0 +1,219 @@
+[
+  {
+    "type": "CONGESTION",
+    "airport": "VOBL",
+    "day": 0,
+    "severity": 0.542
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VIST",
+    "day": 0,
+    "severity": 0.465
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VILK",
+    "day": 1,
+    "severity": 0.457
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VEPT",
+    "day": 1,
+    "severity": 0.709
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VIAR",
+    "day": 1,
+    "severity": 0.663
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VISP",
+    "day": 1,
+    "severity": 0.663
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VIDP",
+    "day": 2,
+    "severity": 0.768
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VABB",
+    "day": 2,
+    "severity": 0.906
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VANP",
+    "day": 2,
+    "severity": 0.767
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VIJP",
+    "day": 2,
+    "severity": 0.648
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOJV",
+    "day": 2,
+    "severity": 0.543
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOBL",
+    "day": 3,
+    "severity": 0.862
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VAAH",
+    "day": 3,
+    "severity": 0.817
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VNSG",
+    "day": 3,
+    "severity": 0.486
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOBL",
+    "day": 4,
+    "severity": 0.417
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VABB",
+    "day": 5,
+    "severity": 0.609
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VIAR",
+    "day": 5,
+    "severity": 0.643
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VILK",
+    "day": 6,
+    "severity": 0.891
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VIAR",
+    "day": 6,
+    "severity": 0.928
+  },
+  {
+    "type": "WEATHER",
+    "name": "HEAVY_RAIN",
+    "airport": "VILK",
+    "day": 1,
+    "severity": 0.357
+  },
+  {
+    "type": "OPERATIONAL",
+    "name": "GROUND_HANDLING",
+    "airport": "VAAU",
+    "day": 1,
+    "severity": 0.487
+  },
+  {
+    "type": "WEATHER",
+    "name": "HIGH_WIND",
+    "airport": "VECC",
+    "day": 3,
+    "severity": 0.52
+  },
+  {
+    "type": "OPERATIONAL",
+    "name": "AIRCRAFT_ROTATION",
+    "airport": "VOCI",
+    "day": 3,
+    "severity": 0.289
+  },
+  {
+    "type": "WEATHER",
+    "name": "HEAT",
+    "airport": "VAAU",
+    "day": 5,
+    "severity": 0.625
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-01-001-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-01-025-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-01-061-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-01-062-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-02-002-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-02-012-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-02-045-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-02-052-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-02-054-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-02-058-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-03-030-2"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-05-002-2"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-05-005-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-05-038-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-05-065-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-07-013-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W04-V6B-07-060-1"
+  }
+]
