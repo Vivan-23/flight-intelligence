@@ -38,19 +38,7 @@ export type CoveredPoint = {
   groundSpeedKt?: number | null;
   verticalRateFpm?: number | null;
 };
-export type HistoryRange = { first: string | null; last: string | null };
-export type HistorySnapshot = {
-  at: string;
-  lookbackSeconds: number;
-  flights: FlightState[];
-};
 export const api = {
-  historyRange: () =>
-    get<HistoryRange>("/api/flight-trajectory-points/history/range"),
-  historySnapshot: (at: string) =>
-    get<HistorySnapshot>(
-      `/api/flight-trajectory-points/history/snapshot?at=${encodeURIComponent(at)}`,
-    ),
   flight: (id: string) => get<Flight>(`/api/flights/${encodeURIComponent(id)}`),
   state: async (id: string) => {
     try {

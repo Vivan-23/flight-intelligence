@@ -3,13 +3,8 @@ import { Marker, Tooltip } from "react-leaflet";
 import { divIcon, type Marker as LeafletMarker } from "leaflet";
 import type { FlightView } from "./types";
 import { markerColors, motion } from "./domain";
-import {
-  estimatedSeconds,
-  expectedInterval,
-  MAX_WALL_SECONDS,
-  projectPosition,
-} from "./motionDisplay";
-/** Smooth the display with a bounded estimate; authoritative points stay unchanged. */
+import { segmentDuration, interpolatePosition } from "./motionDisplay";
+/** Animate to each received position without changing the saved observations. */
 export function AircraftMarker({
   flight,
   selected,
@@ -53,53 +48,36 @@ export function AircraftMarker({
     const marker = ref.current;
     if (!marker) return;
     const now = performance.now();
-    const original = marker.getLatLng();
-    const anchor = { lat: state.latitude, lng: state.longitude };
-    if (previousTimestamp.current !== state.timestampUtc) {
-      if (previousArrival.current !== null)
-        arrivals.current = [
-          ...arrivals.current,
-          (now - previousArrival.current) / 1000,
-        ].slice(-8);
+    const target = { lat: state.latitude, lng: state.longitude };
+    const from = marker.getLatLng();
+    const isNew = previousTimestamp.current !== state.timestampUtc;
+    if (isNew) {
+      if (previousArrival.current !== null) {
+        const gap = (now - previousArrival.current) / 1000;
+        if (gap > 0 && gap < 120)
+          arrivals.current = [...arrivals.current, gap].slice(-8);
+      }
       previousArrival.current = now;
       previousTimestamp.current = state.timestampUtc;
     }
-    if (
-      !live ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      marker.setLatLng([anchor.lat, anchor.lng]);
+    if (!live) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      marker.setLatLng([target.lat, target.lng]);
       return;
     }
-    const arrival = previousArrival.current ?? now;
-    const cadence = expectedInterval(arrivals.current);
+    // Begin at the current on-screen position, even when a new observation
+    // arrives before the previous transition completes.
+    const duration = segmentDuration(arrivals.current);
     let frame = 0;
     const animate = (clock: number) => {
-      const elapsed = Math.max(0, (clock - arrival) / 1000);
-      const estimate = projectPosition(
-        anchor,
-        state.groundSpeedKt,
-        state.trackDeg,
-        estimatedSeconds(elapsed, cadence),
-      );
-      // Ease corrections from the position currently displayed, without jumping.
-      const correction = Math.max(0, 1 - (clock - now) / 2500);
-      marker.setLatLng([
-        estimate.lat + (original.lat - anchor.lat) * correction,
-        estimate.lng + (original.lng - anchor.lng) * correction,
-      ]);
-      if (elapsed < MAX_WALL_SECONDS) frame = requestAnimationFrame(animate);
+      const progress = Math.min(1, Math.max(0, (clock - now) / duration));
+      const point = interpolatePosition(from, target, progress);
+      marker.setLatLng([point.lat, point.lng]);
+      if (progress < 1) frame = requestAnimationFrame(animate);
     };
     frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
-  }, [
-    state.latitude,
-    state.longitude,
-    state.timestampUtc,
-    state.groundSpeedKt,
-    state.trackDeg,
-    live,
-  ]);
+  }, [state.latitude, state.longitude, state.timestampUtc, live]);
   return (
     <Marker
       ref={ref}

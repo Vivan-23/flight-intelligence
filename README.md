@@ -45,7 +45,7 @@ The simulator supports `--traffic-multiplier` from 1 to 8. `6` produces approxim
 
 Example worker arguments: `--week 1 --start-date 2026-11-30 --traffic-multiplier 6 --run-prefix traffic50 --realtime-ticks 0`. The simulation currently processes flights sequentially; 50 active flights may greatly increase latency.
 
-## Historical playback
+## Position retention
 
-Open http://localhost:5173/#history to choose a recorded UTC date/time, scrub the timeline, or play recorded snapshots. The API returns only the latest position per flight from the preceding 20 simulated seconds; gaps are shown as empty. Historical dates are simulation timestamps, and data predating history collection cannot be reconstructed. The endpoint currently limits a snapshot to 2,000 flights; larger workloads need a scalable paging strategy and load testing.
+Live position events are stored in `flight_trajectory_points` alongside flight schedules and reference data. These recorded observations remain available for future historical playback. Playback is not currently exposed in the UI. Detailed disruption events and complete lifecycle transitions are not yet populated; earlier runs may have incomplete position history. The UI interpolates between observed positions and does not persist interpolated coordinates.
 

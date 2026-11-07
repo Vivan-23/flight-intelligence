@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { estimatedSeconds, expectedInterval, MAX_SIMULATED_SECONDS, MAX_WALL_SECONDS, projectPosition } from "../src/motionDisplay";
-describe("display-only motion",()=>{
- it("moves in the reported direction at a bounded distance",()=>{const start={lat:20,lng:77};const p=projectPosition(start,200,90,9);expect(p.lng).toBeGreaterThan(start.lng);expect(Math.abs(p.lat-start.lat)).toBeLessThan(.001);});
- it("slows prediction and caps it after a missing update",()=>{expect(estimatedSeconds(10,10)).toBeGreaterThan(estimatedSeconds(5,10));expect(estimatedSeconds(1000,10)).toBeLessThan(MAX_SIMULATED_SECONDS);expect(estimatedSeconds(1000,10)).toBe(estimatedSeconds(MAX_WALL_SECONDS,10));});
- it("handles missing speed or heading without inventing movement",()=>{const p={lat:20,lng:77};expect(projectPosition(p,null,90,5)).toEqual(p);expect(projectPosition(p,100,null,5)).toEqual(p);});
- it("uses recent measured cadence and excludes bad samples",()=>{expect(expectedInterval([1,10,30])).toBeCloseTo(41/3);expect(expectedInterval([0,Infinity,1000])).toBe(10);});
+import { interpolatePosition, segmentDuration } from "../src/motionDisplay";
+describe("observed-point animation", () => {
+  it("moves gradually from the displayed point to the received point", () => {
+    const from = {lat:20,lng:77}, to = {lat:21,lng:78};
+    expect(interpolatePosition(from,to,0)).toEqual(from);
+    expect(interpolatePosition(from,to,.5)).toEqual({lat:20.5,lng:77.5});
+    expect(interpolatePosition(from,to,1)).toEqual(to);
+  });
+  it("starts a new segment exactly where an interrupted animation stopped", () => {
+    const current = interpolatePosition({lat:0,lng:0},{lat:2,lng:2},.4);
+    expect(interpolatePosition(current,{lat:3,lng:3},0)).toEqual(current);
+  });
+  it("uses the shortest route across the date line", () => {
+    expect(Math.abs(interpolatePosition({lat:0,lng:179},{lat:0,lng:-179},.5).lng)).toBe(180);
+  });
+  it("adapts duration to measured update intervals and bounds it", () => {
+    expect(segmentDuration([5, 10, 15])).toBe(10000);
+    expect(segmentDuration([.1])).toBe(1000);
+    expect(segmentDuration([80])).toBe(30000);
+    expect(segmentDuration([])).toBe(1000);
+  });
 });
