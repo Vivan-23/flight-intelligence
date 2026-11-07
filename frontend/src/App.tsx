@@ -4,10 +4,12 @@ import { formatDate } from "./formatters";
 import type { FlightView } from "./types";
 import FlightMap from "./FlightMap";
 import "./styles.css";
+import { SimulationControlPanel } from "./SimulationControlPanel";
 import { FlightDetailPage } from "./FlightDetailPage";
 import { FlightFilters } from "./FlightFilters";
 import { FlightTable } from "./FlightTable";
 import { emptyFilters, flightStatus, matchesFilters } from "./domain";
+import { API_BASE_URL } from "./api";
 
 function Dashboard() {
   const [pageHash, setPageHash] = useState(() => window.location.hash);
@@ -27,6 +29,29 @@ function Dashboard() {
     retry,
     lastReceived,
   } = useFlightData();
+  const [runPrefix, setRunPrefix] = useState("");
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/simulation-control/status`,
+          { signal: AbortSignal.timeout(5000) },
+        );
+        if (!response.ok) return;
+        const run = (await response.json()) as { flightPrefix?: string };
+        if (active && run.flightPrefix) setRunPrefix(run.flightPrefix);
+      } catch {
+        /* Preserve the last known run while the API reconnects. */
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 10000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
   const [filters, setFilters] = useState({ ...emptyFilters });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [wallTime, setWallTime] = useState(() => new Date());
@@ -34,16 +59,24 @@ function Dashboard() {
     const timer = window.setInterval(() => setWallTime(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+  const scopedFlights = useMemo(
+    () =>
+      runPrefix
+        ? flights.filter((f) => f.flightId.startsWith(runPrefix + "-"))
+        : flights,
+    [flights, runPrefix],
+  );
   const views = useMemo<FlightView[]>(
     () =>
-      flights.map((flight) => ({ ...flight, state: states[flight.flightId] })),
-    [flights, states],
+      scopedFlights.map((flight) => ({
+        ...flight,
+        state: states[flight.flightId],
+      })),
+    [scopedFlights, states],
   );
   const simulationTime = Math.max(
     0,
-    ...Object.values(states).map(
-      (state) => Date.parse(state.timestampUtc) || 0,
-    ),
+    ...views.map((view) => Date.parse(view.state?.timestampUtc || "") || 0),
   );
   const activeFlights = views.filter(
     (f) => flightStatus(f, simulationTime) === "Active",
@@ -65,6 +98,17 @@ function Dashboard() {
           Connecting to live operations…
         </p>
       </main>
+    );
+  if (pageHash === "#control")
+    return (
+      <SimulationControlPanel
+        flights={scopedFlights}
+        airports={airports}
+        onClose={() => {
+          window.location.hash = "";
+        }}
+        onApplied={retry}
+      />
     );
   if (mapOnly)
     return (
@@ -91,6 +135,7 @@ function Dashboard() {
         />
         <nav className="map-toolbar" aria-label="Map navigation">
           <a href="#">← Dashboard</a>
+          <a href="#control">Controls ⚙</a>
           <strong>India airspace</strong>
           <span>
             {activeFlights.length} active · {status} ·{" "}
@@ -110,6 +155,9 @@ function Dashboard() {
       <a className="open-map" href="#map">
         Open full-window map ↗
       </a>
+      <a className="open-map" href="#control">
+        Simulation controls ⚙
+      </a>
       <header className="topbar">
         <div>
           <p className="eyebrow">OPERATIONS CONSOLE</p>
@@ -124,7 +172,7 @@ function Dashboard() {
         <div>
           <span className="overview__label">AIRBORNE NOW</span>
           <strong>{activeFlights.length}</strong>
-          <small>of {flights.length} scheduled flights</small>
+          <small>of {scopedFlights.length} scheduled flights</small>
         </div>
         <div>
           <span className="overview__label">LOCAL TIME</span>

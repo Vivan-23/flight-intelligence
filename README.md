@@ -23,7 +23,7 @@ npm run dev
 
 Dashboard: http://localhost:5173/ · Map: http://localhost:5173/#map · API/Swagger: http://localhost:8080/swagger/index.html
 
-The simulator loads its shared models before publishing; check `docker compose logs -f simulation`. Current Compose configuration starts a deterministic week-1 schedule at 10 simulated seconds per tick. A simulation restart starts from its configured start date, not a saved clock checkpoint; existing later states may appear newer than restarted output.
+The simulator loads its shared models before publishing; check `docker compose logs -f simulation`. Current Compose configuration starts a reproducible randomized week-2 scenario across 45 Indian airports at 10 simulated seconds per tick. A simulation restart creates a new run ID and starts again from the configured simulation date; previous runs remain in the database and active commands are not automatically replayed.
 
 ## Database
 
@@ -39,13 +39,14 @@ The worker is sequential. The system has not been demonstrated to sustain a 50-f
 
 `v1` is the baseline snapshot; continue development on `main` and create a future `v2` when ready. Never commit secrets or local raw datasets.
 
-## Higher traffic scenario (main)
+## Simulation controls
 
-The simulator supports `--traffic-multiplier` from 1 to 8. `6` produces approximately 47 airborne scheduled flights averaged over operating hours in the deterministic base week, but peaks near 78 and includes quieter periods. This is a schedule target, not a measured throughput guarantee. Use a new `--run-prefix` and a start date later than saved runs when testing; otherwise existing flight IDs and latest-state timestamps can collide. Week 1 is recommended for this test because later randomized weeks reference base-flight rows. The default Compose run remains at multiplier 1 until the higher-load GPU run is benchmarked.
+Open `http://localhost:5173/#control` while the control-enabled worker is running. You can add a scheduled flight (including experimental international routes), delay or cancel an individual flight before departure, or apply a weather-related delay to upcoming departures at an airport. The panel displays queued, processing, applied, rejected, and abandoned requests, plus paginated generated weekly events. Commands are processed at simulation tick boundaries and can wait while model inference runs. The worker creates a new V5 seed for each custom or rescheduled flight. Applied operational changes and generated weekly events are recorded in PostgreSQL.
 
-Example worker arguments: `--week 1 --start-date 2026-11-30 --traffic-multiplier 6 --run-prefix traffic50 --realtime-ticks 0`. The simulation currently processes flights sequentially; 50 active flights may greatly increase latency.
+Weather is an explicit schedule rule: it delays upcoming departures in the selected window. It does not directly change an airborne trajectory and the V5 model is not trained to interpret weather. International paths and seed dynamics are experimental and require validation.
 
-## Position retention
+The default schedule uses `--week 2 --traffic-multiplier 4`, which yields approximately 51 airborne flights averaged over operating hours in the baseline, with peaks around 86. Real tick throughput is not guaranteed at this load. Events are generated for the selected seven-day scenario at startup; the worker does not automatically roll into another week. Restarting the worker creates a new run rather than resuming the previous one. Pending commands from a replaced run are marked abandoned and applied controls are not replayed. Saved observations and event records remain in PostgreSQL.
 
-Live position events are stored in `flight_trajectory_points` alongside flight schedules and reference data. These recorded observations remain available for future historical playback. Playback is not currently exposed in the UI. Detailed disruption events and complete lifecycle transitions are not yet populated; earlier runs may have incomplete position history. The UI interpolates between observed positions and does not persist interpolated coordinates.
+Live aircraft icons interpolate between observed points and may use a bounded display-only estimate for up to 30 real seconds without an update. The estimate does not become an ML prediction or a saved trajectory point. PostgreSQL data grows over time; no retention policy or automatic backup has been configured.
 
+The control API is unauthenticated and intended for local development; Compose binds the API and RabbitMQ management ports to localhost. Add authentication and deployment-grade access controls before exposing the service to a network.

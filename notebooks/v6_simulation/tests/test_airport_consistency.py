@@ -17,3 +17,13 @@ class AirportConsistencyTests(unittest.TestCase):
             self.assertIn(route.origin, AIRPORTS)
             self.assertIn(route.destination, AIRPORTS)
             self.assertGreater(route.distance_km, 0)
+
+class NetworkCoverageTests(unittest.TestCase):
+    def test_domestic_airports_have_inbound_and_outbound_routes(self):
+        domestic = [a for a in AIRPORTS.values() if a.country == "IN"]
+        self.assertEqual(len(domestic), 45)
+        for airport in domestic:
+            with self.subTest(airport=airport.icao):
+                self.assertTrue(any(r.origin == airport.icao for r in ROUTES))
+                self.assertTrue(any(r.destination == airport.icao for r in ROUTES))
+

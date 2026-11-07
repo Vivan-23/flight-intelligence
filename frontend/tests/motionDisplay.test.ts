@@ -21,3 +21,10 @@ describe("observed-point animation", () => {
     expect(segmentDuration([])).toBe(1000);
   });
 });
+
+import { displayPosition, extrapolatedPosition, GAP_MOTION_MS } from "../src/motionDisplay";
+describe("30 second gap motion",()=>{
+  it("continues moving through a gap and stops estimating after 30 seconds",()=>{const p={lat:20,lng:77};const early=extrapolatedPosition(p,200,90,10000),late=extrapolatedPosition(p,200,90,30000);expect(early.lng).toBeGreaterThan(p.lng);expect(late.lng).toBeGreaterThan(early.lng);expect(extrapolatedPosition(p,200,90,60000)).toEqual(late);expect(GAP_MOTION_MS).toBe(30000);});
+  it("starts a new update at the exact current displayed position",()=>{const from={lat:20,lng:77},to={lat:21,lng:78};expect(displayPosition(from,to,0,5000,200,90)).toEqual(from);});
+  it("does not guess movement when heading or speed is missing",()=>{const p={lat:20,lng:77};expect(extrapolatedPosition(p,null,90,10000)).toEqual(p);expect(extrapolatedPosition(p,200,null,10000)).toEqual(p);});
+});

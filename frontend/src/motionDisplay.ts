@@ -19,3 +19,60 @@ export function interpolatePosition(
   const lng = ((from.lng + lonDelta * t + 540) % 360) - 180;
   return { lat: from.lat + (to.lat - from.lat) * t, lng };
 }
+
+// Display-only dead reckoning: cap the estimate to eight simulated seconds
+// over a maximum of 30 real seconds. It is never saved to the database.
+export const GAP_MOTION_MS = 30000;
+export const MAX_ESTIMATED_SIM_SECONDS = 8;
+const EARTH_KM = 6371.0088;
+export function extrapolatedPosition(
+  origin: Point,
+  speedKnots: number | null | undefined,
+  heading: number | null | undefined,
+  elapsedMs: number,
+): Point {
+  if (
+    speedKnots == null ||
+    heading == null ||
+    !Number.isFinite(speedKnots) ||
+    !Number.isFinite(heading) ||
+    speedKnots <= 0 ||
+    elapsedMs <= 0
+  )
+    return origin;
+  const simSeconds =
+    MAX_ESTIMATED_SIM_SECONDS * Math.min(1, elapsedMs / GAP_MOTION_MS);
+  const angular = (((speedKnots * 1.852) / 3600) * simSeconds) / EARTH_KM;
+  const bearing = (heading * Math.PI) / 180,
+    lat = (origin.lat * Math.PI) / 180,
+    lon = (origin.lng * Math.PI) / 180;
+  const lat2 = Math.asin(
+    Math.sin(lat) * Math.cos(angular) +
+      Math.cos(lat) * Math.sin(angular) * Math.cos(bearing),
+  );
+  const lon2 =
+    lon +
+    Math.atan2(
+      Math.sin(bearing) * Math.sin(angular) * Math.cos(lat),
+      Math.cos(angular) - Math.sin(lat) * Math.sin(lat2),
+    );
+  return {
+    lat: (lat2 * 180) / Math.PI,
+    lng: (((lon2 * 180) / Math.PI + 540) % 360) - 180,
+  };
+}
+export function displayPosition(
+  from: Point,
+  observed: Point,
+  elapsedMs: number,
+  transitionMs: number,
+  speed: number | null | undefined,
+  heading: number | null | undefined,
+): Point {
+  const target = extrapolatedPosition(observed, speed, heading, elapsedMs);
+  return interpolatePosition(
+    from,
+    target,
+    Math.max(0, elapsedMs) / Math.max(1, transitionMs),
+  );
+}

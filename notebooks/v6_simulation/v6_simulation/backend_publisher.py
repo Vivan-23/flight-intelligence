@@ -48,8 +48,6 @@ class BackendPublisher:
     def provision(self, flights: Iterable[FlightInstance]) -> None:
         """Create reference data and flights once; safe to call after restart."""
         for flight in flights:
-            if flight.status == "CANCELLED":
-                continue
             origin_id = self._ensure_airport(flight.origin)
             destination_id = self._ensure_airport(flight.destination)
             airline_code = flight.airline.upper()
@@ -134,13 +132,13 @@ class BackendPublisher:
     def _ensure_flight(self, flight: FlightInstance, airline_id: int, origin_id: int, destination_id: int, route_id: int) -> None:
         if self._get_optional(f"/api/flights/{flight.flight_id}") is not None:
             return
+        base_id = None
+        if not flight.extra_flight and flight.base_flight_id != flight.flight_id:
+            if self._get_optional(f"/api/flights/{flight.base_flight_id}") is not None:
+                base_id = flight.base_flight_id
         self._post("/api/flights", {
             "flightId": flight.flight_id,
-            "baseFlightId": (
-                None
-                if flight.extra_flight or flight.base_flight_id == flight.flight_id
-                else flight.base_flight_id
-            ),
+            "baseFlightId": base_id,
             "airlineId": airline_id,
             "flightNumber": flight.flight_number,
             "originAirportId": origin_id,

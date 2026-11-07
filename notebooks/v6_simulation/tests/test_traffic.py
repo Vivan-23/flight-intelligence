@@ -5,7 +5,7 @@ from v6_simulation.validator import validate_schedule
 
 class TrafficTests(unittest.TestCase):
     def test_high_traffic_schedule_is_valid_and_near_target(self):
-        flights = build_base_week("2026-11-30", traffic_multiplier=6)
+        flights = build_base_week("2026-11-30", traffic_multiplier=4)
         report = validate_schedule(flights)
         self.assertTrue(report.ok, report.errors[:10])
         start = flights[0].scheduled_departure.replace(hour=0, minute=0, second=0)

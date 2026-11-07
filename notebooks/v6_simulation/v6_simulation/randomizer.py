@@ -37,10 +37,10 @@ def randomize_week(base_week: List[FlightInstance], week: int, seed: int, config
     disaster=None
     if rng.random() < config.disaster_probability_per_week:
         region=rng.choice([
-            ["VIDP","VILK","VEPT","VIJP","VIAR","VISR","VIBY"],
+            ["VIDP","VILK","VEPT","VIJP","VIAR","VISR","VIBY","VEGY","VEDH","VEPU","VEBN","VIAL"],
             ["VABB","VAPO","VAAH","VABO","VAID","VAAU"],
             ["VOBL","VOHS","VOMM","VOCI","VOTV","VOCL","VOTR","VOGO"],
-            ["VECC","VEBS","VEGT"],
+            ["VECC","VEBS","VEGT","VARP","VABI","VEAP","VERC","VEDO","VEJH","VEBD","VEIM","VEAT"],
         ])
         disaster=rng.choice(["CYCLONE","SEVERE_STORM","FLOODING"])
         events.append({"type":"NATURAL_DISASTER","name":disaster,"airports":region})

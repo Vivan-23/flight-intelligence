@@ -171,7 +171,7 @@ def load_v5_generator(notebook_path: Path, *, include_realtime: bool = False):
     return generator, namespace
 
 
-def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace):
+def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=None, weekly_events=None):
     """Run loaded V5 models under the schedule-aware V6 10-second clock."""
     from v6_simulation.scheduled_engine import ScheduledRealtimeEngine
     from v6_simulation.v5_realtime_adapter import V5RealtimePredictor
@@ -210,8 +210,8 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace):
         publisher = BackendPublisher(args.backend_url)
         print(f"Waiting for backend: {args.backend_url}")
         publisher.wait_until_ready()
-        publisher.provision(active)
-        print(f"Provisioned {len(active)} V6 flights in the backend.")
+        publisher.provision(catalogue if catalogue is not None else active)
+        print(f"Provisioned V6 flight catalogue in the backend.")
 
     queue_publisher = None
     if args.rabbitmq_url:
@@ -220,6 +220,12 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace):
         queue_publisher = RabbitMQPublisher(args.rabbitmq_url)
         print("RabbitMQ flight-state publisher is ready.")
 
+    control = None
+    if queue_publisher is not None:
+        from v6_simulation.control_agent import ControlAgent
+        control = ControlAgent(args.rabbitmq_url, args.backend_url, engine, predictor, publisher, state_type, make_v5_seed, weekly_events, args.run_prefix)
+        print(f"Simulation controls ready for run {control.run_id}", flush=True)
+
     print("\nV6 SCHEDULED REALTIME RUN")
     print("Wall tick: 1 second | Simulation tick: 10 seconds")
     print("Press Ctrl+C to stop a continuous run.")
@@ -227,6 +233,9 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace):
     try:
         while args.realtime_ticks == 0 or ticks < args.realtime_ticks:
             started = time.perf_counter()
+            if control is not None:
+                try: control.poll()
+                except Exception as exc: print(f"Simulation controls temporarily unavailable: {exc}", flush=True)
             snapshot = engine.step()
             if queue_publisher is not None:
                 queue_publisher.publish_snapshot(snapshot)
@@ -252,6 +261,8 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace):
     except KeyboardInterrupt:
         print("Realtime run stopped.")
     finally:
+        if control is not None:
+            control.close()
         if queue_publisher is not None:
             queue_publisher.close()
 
@@ -285,6 +296,9 @@ def run(args):
         raise ValueError("--week must be between 1 and 7")
 
     flights = sim["weeks"][week_index]
+    if args.run_prefix.upper() == "AUTO":
+        import uuid
+        args.run_prefix = "r" + uuid.uuid4().hex[:10]
     # Give a deliberately new run distinct IDs so historical snapshots cannot
     # overwrite its timestamps or mix with the previous schedule.
     if args.run_prefix:
@@ -296,6 +310,11 @@ def run(args):
             flight.base_flight_id = f"{args.run_prefix}-{flight.base_flight_id}"
             if len(flight.flight_id) > 50 or len(flight.base_flight_id) > 50:
                 raise ValueError("Namespaced flight ID exceeds backend limit")
+    weekly_events = [dict(event) for event in sim["events"][week_index]]
+    if args.run_prefix:
+        for event in weekly_events:
+            if event.get("flight_id"):
+                event["flight_id"] = f"{args.run_prefix}-{event['flight_id']}"
     report = sim["reports"][week_index]
 
     print("\n" + "=" * 72)
@@ -337,7 +356,7 @@ def run(args):
 
     if args.realtime_ticks is not None:
         return run_scheduled_realtime(
-            args, active, make_v5_seed, v5_namespace
+            args, active, make_v5_seed, v5_namespace, catalogue=flights, weekly_events=weekly_events
         )
 
     # 3. Generate trajectories.
@@ -499,7 +518,7 @@ def parse_args():
         description="Run V6 synthetic flights through the existing V5 generator."
     )
     parser.add_argument("--traffic-multiplier", type=int, default=1, choices=range(1, 9),
-                        help="Multiply route frequency (6 targets ~47 concurrently airborne during active hours).")
+                        help="Multiply route frequency (4 targets ~51 concurrently airborne during active hours).")
     parser.add_argument("--run-prefix", default="", help="Unique prefix for flight IDs in this simulation run.")
     parser.add_argument(
         "--week",

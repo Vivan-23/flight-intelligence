@@ -54,6 +54,8 @@ def _icao(value: Any) -> str:
 def _airport_coordinates(icao: str) -> tuple[float, float]:
     normalized_icao = _icao(icao)
     from v6_simulation.config import AIRPORTS
+    # Both domestic and explicitly configured long-distance routes use the
+    # same coordinates as the scheduler and backend airport records.
     configured = AIRPORTS.get(normalized_icao)
     if configured is not None:
         return float(configured.lat), float(configured.lon)
@@ -293,41 +295,32 @@ def make_v5_seed(flight: Any, seed: int | None = None) -> pd.DataFrame:
     bearing_offset = float(rng.normal(0.0, 1.0)) if seed is not None else 0.0
     seed_bearing = (bearing + bearing_offset) % 360.0
 
-    duration_min = _seed_duration_minutes(distance_km)
     rows = []
+    lat, lon = origin_lat, origin_lon
+    previous_speed = None
+    previous_altitude = None
+    previous_vrate = None
 
     for i in range(WINDOW):
-        # These are observations at the beginning of the scheduled flight,
-        # not a compressed representation of its whole duration.  The V6
-        # world clock and V5's rolling history must therefore share the same
-        # fixed cadence.
+        # Advance each observation by exactly the same ten simulated seconds
+        # used by the live engine. Integrate speed and vertical rate, rather
+        # than independently interpolating position and altitude.
         minute = (i * REALTIME_SAMPLE_SECONDS) / 60.0
-
-        # Fraction of route covered during the seed.
-        # Long flights remain near departure; short flights progress farther.
-        route_fraction = min(
-            0.04,
-            (minute / max(duration_min, 1.0))
-            * min(0.04, max(0.005, 12.0 / max(distance_km, 12.0))),
-        )
-
-        lat, lon = _great_circle_point(
-            origin_lat,
-            origin_lon,
-            dest_lat,
-            dest_lon,
-            route_fraction,
-        )
-
-        altitude, speed, vrate, acceleration = _airborne_profile(
-            distance_km, minute
-        )
-
-        # Small state noise, not position noise large enough to break physics.
-        speed += float(rng.normal(0.0, 1.0)) if seed is not None else 0.0
-        altitude += float(rng.normal(0.0, 30.0)) if seed is not None else 0.0
-
+        profile_altitude, desired_speed, vrate, _ = _airborne_profile(distance_km, minute)
+        desired_speed += float(rng.normal(0.0, 1.0)) if seed is not None else 0.0
+        desired_speed = float(np.clip(desired_speed, MIN_SPEED_KT, MAX_SPEED_KT))
+        if previous_speed is None:
+            speed = desired_speed
+            altitude = profile_altitude
+            acceleration = 0.0
+        else:
+            speed = float(np.clip(desired_speed, previous_speed - 0.12 * REALTIME_SAMPLE_SECONDS, previous_speed + 0.08 * REALTIME_SAMPLE_SECONDS))
+            acceleration = (speed - previous_speed) / REALTIME_SAMPLE_SECONDS
+            travelled_km = (previous_speed + speed) / 2.0 * 1.852 * REALTIME_SAMPLE_SECONDS / 3600.0
+            lat, lon = _destination_point(lat, lon, seed_bearing, travelled_km)
+            altitude = float(np.clip(previous_altitude + (previous_vrate + vrate) / 2.0 * REALTIME_SAMPLE_SECONDS / 60.0, 0.0, MAX_ALTITUDE_FT))
         track = seed_bearing
+        previous_speed, previous_altitude, previous_vrate = speed, altitude, vrate
 
         rows.append(
             {

@@ -86,6 +86,29 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<FlightIntelligenceDbContext>();
     await db.Database.EnsureCreatedAsync();
+    // Durable command audit and worker lease; safe for existing databases.
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS simulation_control_worker (
+            singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+            run_id uuid NOT NULL, queue_name text NOT NULL,
+            simulation_time timestamptz NOT NULL, heartbeat_at timestamptz NOT NULL
+        );
+        ALTER TABLE simulation_control_worker ADD COLUMN IF NOT EXISTS flight_prefix text NOT NULL DEFAULT '';
+        CREATE TABLE IF NOT EXISTS simulation_control_runs (
+            run_id uuid PRIMARY KEY, flight_prefix text NOT NULL,
+            started_simulation timestamptz NOT NULL, started_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TABLE IF NOT EXISTS simulation_control_commands (
+            id uuid PRIMARY KEY, run_id uuid NOT NULL, kind text NOT NULL,
+            payload jsonb NOT NULL, status text NOT NULL, result text,
+            created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_simulation_commands_created ON simulation_control_commands(created_at DESC);
+        CREATE TABLE IF NOT EXISTS simulation_weekly_events (
+            run_id uuid NOT NULL, event_index integer NOT NULL, payload jsonb NOT NULL,
+            PRIMARY KEY(run_id,event_index)
+        );
+        """);
     // Existing development databases were created before the inbox table was
     // introduced, so make this additive schema update safe to rerun.
     await db.Database.ExecuteSqlRawAsync("""

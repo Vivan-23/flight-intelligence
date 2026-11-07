@@ -3,7 +3,11 @@ import { Marker, Tooltip } from "react-leaflet";
 import { divIcon, type Marker as LeafletMarker } from "leaflet";
 import type { FlightView } from "./types";
 import { markerColors, motion } from "./domain";
-import { segmentDuration, interpolatePosition } from "./motionDisplay";
+import {
+  displayPosition,
+  GAP_MOTION_MS,
+  segmentDuration,
+} from "./motionDisplay";
 /** Animate to each received position without changing the saved observations. */
 export function AircraftMarker({
   flight,
@@ -70,14 +74,29 @@ export function AircraftMarker({
     const duration = segmentDuration(arrivals.current);
     let frame = 0;
     const animate = (clock: number) => {
-      const progress = Math.min(1, Math.max(0, (clock - now) / duration));
-      const point = interpolatePosition(from, target, progress);
+      const elapsed = Math.max(0, clock - now);
+      const point = displayPosition(
+        from,
+        target,
+        elapsed,
+        duration,
+        state.groundSpeedKt,
+        state.trackDeg,
+      );
       marker.setLatLng([point.lat, point.lng]);
-      if (progress < 1) frame = requestAnimationFrame(animate);
+      if (elapsed < Math.max(duration, GAP_MOTION_MS))
+        frame = requestAnimationFrame(animate);
     };
     frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
-  }, [state.latitude, state.longitude, state.timestampUtc, live]);
+  }, [
+    state.latitude,
+    state.longitude,
+    state.timestampUtc,
+    state.groundSpeedKt,
+    state.trackDeg,
+    live,
+  ]);
   return (
     <Marker
       ref={ref}

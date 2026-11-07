@@ -1,0 +1,170 @@
+"""Run-scoped, acknowledged simulation controls. All effects occur at tick boundaries."""
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+import uuid
+from dataclasses import replace
+from datetime import timedelta
+from typing import Any
+
+import pika
+import requests
+
+from .config import AIRPORTS
+from .engine import RecursiveFlightState, _utc
+from .scheduler import _duration_minutes
+from .schemas import FlightInstance
+from .config import _haversine
+
+AIRLINES = {"AI", "6E", "UK", "IX", "SG"}
+WEATHER = {"THUNDERSTORM", "HEAVY_RAIN", "FOG", "HIGH_WIND"}
+
+class RejectedCommand(ValueError):
+    pass
+
+class ControlAgent:
+    def __init__(self, url, backend_url, engine, predictor, publisher, state_type, seed_builder, weekly_events=None, flight_prefix=""):
+        self.url=url; self.backend=backend_url.rstrip("/"); self.engine=engine
+        self.predictor=predictor; self.publisher=publisher; self.state_type=state_type; self.seed_builder=seed_builder; self.flight_prefix=flight_prefix
+        self.run_id=uuid.uuid4(); self.queue=f"simulation.commands.{self.run_id.hex}"
+        self.connection=None; self.channel=None; self.results={}; self.session=requests.Session()
+        self._connect()
+        # Register international airports so they are selectable in the UI.
+        for code in ("OMDB", "WSSS", "EGLL", "KJFK"): self.publisher._ensure_airport(code)
+        self.heartbeat()
+        self.weekly_events=weekly_events or []
+        self.save_weekly_events()
+        # ML inference for a tick can take minutes. A separate HTTP heartbeat
+        # prevents the control plane from mistaking slow inference for a crash.
+        self._stop_heartbeat=threading.Event()
+        self._heartbeat_thread=threading.Thread(target=self._heartbeat_loop,daemon=True)
+        self._heartbeat_thread.start()
+
+    def _heartbeat_loop(self):
+        while not self._stop_heartbeat.wait(20):
+            try: self.heartbeat()
+            except requests.RequestException as exc: print(f"Control heartbeat failed: {exc}",flush=True)
+
+    def save_weekly_events(self):
+        response=self.session.post(self.backend+"/api/simulation-control/worker/weekly-events",json={"runId":str(self.run_id),"events":self.weekly_events},timeout=10)
+        response.raise_for_status()
+
+    def _connect(self):
+        self.connection=pika.BlockingConnection(pika.URLParameters(self.url))
+        self.channel=self.connection.channel()
+        self.channel.queue_declare(queue=self.queue,durable=True,arguments={"x-expires":86400000})
+
+    def _put(self, path, body):
+        response=self.session.put(self.backend+path,json=body,timeout=10)
+        response.raise_for_status()
+
+    def heartbeat(self):
+        response=requests.post(self.backend+"/api/simulation-control/worker",json={"runId":str(self.run_id),"queueName":self.queue,"simulationTime":self.engine.now.isoformat(),"flightPrefix":self.flight_prefix},timeout=5)
+        response.raise_for_status()
+
+    def _seed(self, flight):
+        # Stable across retries, without changing an existing flight's seed.
+        number=int.from_bytes(hashlib.sha256(flight.flight_id.encode()).digest()[:4],"big")
+        seed=self.seed_builder(flight,seed=number)
+        target=AIRPORTS[flight.destination]
+        return (RecursiveFlightState(flight=flight,history=seed,step_seconds=self.engine.simulation_step_seconds),
+                self.state_type(flight.flight_id,seed,target.lat,target.lon))
+
+    def _new_flight(self, command_id, data):
+        origin=str(data.get("origin","")).upper().strip(); destination=str(data.get("destination","")).upper().strip()
+        airline=str(data.get("airline","")).upper().strip(); number=str(data.get("flightNumber","")).upper().strip()
+        minutes=data.get("departureInMinutes")
+        if origin not in AIRPORTS or destination not in AIRPORTS or origin==destination: raise RejectedCommand("Choose two different supported airports.")
+        if airline not in AIRLINES or not number or len(number)>20 or not number.isalnum(): raise RejectedCommand("Use a supported airline and an alphanumeric flight number (up to 20 characters).")
+        if isinstance(minutes,bool) or not isinstance(minutes,int) or not 1<=minutes<=720: raise RejectedCommand("Departure must be 1–720 simulation minutes from now.")
+        fid=(self.flight_prefix+"-" if self.flight_prefix else "")+"CTRL-"+uuid.UUID(command_id).hex[:20].upper()
+        if fid in self.engine.flights: return f"Flight {fid} already added."
+        distance=_haversine(AIRPORTS[origin],AIRPORTS[destination])
+        departure=_utc(self.engine.now)+timedelta(minutes=minutes)
+        arrival=departure+timedelta(minutes=_duration_minutes(distance))
+        flight=FlightInstance(flight_id=fid,base_flight_id=fid,week=1,day_of_week=departure.isoweekday(),origin=origin,destination=destination,scheduled_departure=departure,scheduled_arrival=arrival,actual_departure=departure,actual_arrival=arrival,status="SCHEDULED",airline=airline,flight_number=number,aircraft_id="",aircraft_model="GENERIC",distance_km=round(distance,1),route_id="CONTROL",extra_flight=True)
+        state, v5=self._seed(flight)
+        # Prepare seed and V5 state before writing the flight to the backend.
+        self.publisher.provision([flight])
+        self.engine.flights[fid]=flight; self.engine.states[fid]=state; self.predictor.states[fid]=v5
+        return f"Added {number} ({origin} → {destination}); departure {departure.isoformat()} simulation time."
+
+    def _changes(self, command_id, kind, data):
+        now=_utc(self.engine.now)
+        if kind=="airport_weather":
+            airport=str(data.get("airport","")).upper().strip(); weather=str(data.get("weather","")).upper().strip()
+            minutes=data.get("delayMinutes"); window=data.get("windowMinutes")
+            if airport not in AIRPORTS or weather not in WEATHER: raise RejectedCommand("Choose a supported airport and weather event.")
+            if isinstance(window,bool) or not isinstance(window,int) or not 10<=window<=360: raise RejectedCommand("Weather window must be 10–360 simulation minutes.")
+            affected=[f for f in self.engine.flights.values() if f.origin==airport and f.status!="CANCELLED" and now < _utc(f.actual_departure) <= now+timedelta(minutes=window)]
+            description=f"{weather.replace('_',' ').title()} at {airport}: delayed {len(affected)} upcoming departures by {minutes} minutes."
+        else:
+            fid=str(data.get("flightId","")).strip(); flight=self.engine.flights.get(fid)
+            if flight is None: raise RejectedCommand("Flight is not part of this running simulation.")
+            if flight.status=="CANCELLED" or _utc(flight.actual_departure)<=now: raise RejectedCommand("Only flights that have not departed can be changed.")
+            affected=[flight];minutes=data.get("delayMinutes")
+            description=(f"Cancelled {flight.flight_number} before departure." if kind=="cancel_flight" else f"Delayed {flight.flight_number} by {minutes} minutes.")
+        if len(affected)>500: raise RejectedCommand("Too many flights affected; use a smaller time window.")
+        if kind!="cancel_flight" and (isinstance(minutes,bool) or not isinstance(minutes,int) or not 1<=minutes<=240): raise RejectedCommand("Delay must be 1–240 minutes.")
+        prepared=[]; changes=[]
+        for old in affected:
+            if kind=="cancel_flight":
+                updated=replace(old,status="CANCELLED"); state=None; v5=None
+            else:
+                if old.delay_minutes+minutes>1440: raise RejectedCommand("A flight would exceed the maximum 24-hour delay.")
+                updated=replace(old,actual_departure=old.actual_departure+timedelta(minutes=minutes),actual_arrival=old.actual_arrival+timedelta(minutes=minutes),delay_minutes=old.delay_minutes+minutes)
+                state,v5=self._seed(updated)
+            prepared.append((updated,state,v5))
+            changes.append({"flightId":updated.flight_id,"status":updated.status,"departure":updated.actual_departure.isoformat(),"arrival":updated.actual_arrival.isoformat(),"delayMinutes":updated.delay_minutes})
+        self._put(f"/api/simulation-control/commands/{command_id}/apply-changes",{"runId":str(self.run_id),"simulationTime":now.isoformat(),"description":description,"changes":changes})
+        for flight,state,v5 in prepared:
+            self.engine.flights[flight.flight_id]=flight
+            if state is not None: self.engine.states[flight.flight_id]=state; self.predictor.states[flight.flight_id]=v5
+        return description
+
+    def poll(self):
+        if self.connection is None or self.connection.is_closed: self._connect()
+        for _ in range(5):
+            method,properties,body=self.channel.basic_get(self.queue,auto_ack=False)
+            if method is None: break
+            try:
+                command=json.loads(body); cid=str(uuid.UUID(command["id"])); run_id=uuid.UUID(command["runId"])
+                if run_id != self.run_id: raise RejectedCommand("Command belongs to a different simulation run.")
+                if cid in self.results:
+                    status,message,completed_in_db=self.results[cid]
+                else:
+                    claim=self.session.put(self.backend+f"/api/simulation-control/commands/{cid}/claim/{self.run_id}",timeout=10)
+                    if claim.status_code == 409:
+                        self.channel.basic_reject(method.delivery_tag,requeue=False);continue
+                    claim.raise_for_status()
+                    kind=command["kind"]; data=command.get("payload")
+                    if not isinstance(data,dict): raise RejectedCommand("Command payload must be an object.")
+                    if kind=="add_flight": message=self._new_flight(cid,data); completed_in_db=False
+                    elif kind in {"delay_flight","cancel_flight","airport_weather"}: message=self._changes(cid,kind,data); completed_in_db=True
+                    else: raise RejectedCommand("Unsupported command.")
+                    status="APPLIED";self.results[cid]=(status,message,completed_in_db)
+                if not completed_in_db:
+                    self._put(f"/api/simulation-control/commands/{cid}/result",{"runId":str(self.run_id),"status":status,"message":message})
+                self.channel.basic_ack(method.delivery_tag)
+            except RejectedCommand as exc:
+                try:
+                    self._put(f"/api/simulation-control/commands/{cid}/result",{"runId":str(self.run_id),"status":"REJECTED","message":str(exc)})
+                    self.channel.basic_ack(method.delivery_tag)
+                except requests.RequestException:
+                    self.channel.basic_nack(method.delivery_tag,requeue=True);break
+            except (ValueError,KeyError,TypeError) as exc:
+                print(f"Rejected malformed simulation command: {type(exc).__name__}",flush=True)
+                self.channel.basic_reject(method.delivery_tag,requeue=False)
+            except Exception as exc:
+                print(f"Simulation command deferred: {type(exc).__name__}: {exc}",flush=True)
+                self.channel.basic_nack(method.delivery_tag,requeue=True);break
+
+    def close(self):
+        self._stop_heartbeat.set()
+        self._heartbeat_thread.join(timeout=6)
+        try: self.session.delete(self.backend+f"/api/simulation-control/worker/{self.run_id}",timeout=3)
+        except requests.RequestException: pass
+        if self.connection is not None and self.connection.is_open: self.connection.close()
+        self.session.close()

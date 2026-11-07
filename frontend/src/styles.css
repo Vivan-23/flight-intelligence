@@ -1163,3 +1163,147 @@ td a,
   line-height: 1.5;
   margin: 0 0 12px;
 }
+
+.control-page {
+  max-width: 1350px;
+  margin: 0 auto;
+  padding: 40px 24px;
+  color: #eaf2ff;
+}
+.control-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: center;
+  margin-bottom: 24px;
+}
+.control-worker {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  border: 1px solid #74542a;
+  border-radius: 12px;
+  background: #302719;
+  margin-bottom: 24px;
+}
+.control-worker.is-online {
+  background: #102e2a;
+  border-color: #286b5d;
+}
+.control-worker small {
+  color: #adc0c9;
+}
+.control-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(300px, 1fr);
+  gap: 20px;
+}
+.control-card {
+  background: #0c1d30;
+  border: 1px solid #29465b;
+  border-radius: 14px;
+  padding: 24px;
+}
+.control-side {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+}
+.control-tabs {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+.control-tabs button,
+.control-submit {
+  border: 1px solid #3d6578;
+  background: #143147;
+  color: #d9f5f7;
+  padding: 11px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.control-tabs button[aria-pressed="true"],
+.control-submit {
+  background: #1e6a61;
+  border-color: #55ceb1;
+  color: #fff;
+}
+.control-form {
+  display: grid;
+  gap: 16px;
+}
+.control-form label {
+  display: grid;
+  gap: 7px;
+  color: #a9c0ce;
+  font-size: 12px;
+}
+.control-form input,
+.control-form select {
+  width: 100%;
+  padding: 11px;
+  background: #102738;
+  color: #eaf2ff;
+  border: 1px solid #35516a;
+  border-radius: 7px;
+}
+.control-form .note {
+  margin: 0;
+  line-height: 1.5;
+}
+.control-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.control-list {
+  max-height: 340px;
+  overflow: auto;
+}
+.control-list article {
+  border-top: 1px solid #294256;
+  padding: 14px 0;
+}
+.control-list article div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.control-list article strong {
+  text-transform: capitalize;
+  font-size: 13px;
+}
+.control-list article p,
+.control-list article small {
+  color: #9cb3c3;
+  font-size: 11px;
+  margin: 7px 0 0;
+  line-height: 1.5;
+}
+.command-status {
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  color: #e5c978;
+}
+.command-status--applied {
+  color: #7ee1be;
+}
+.command-status--rejected,
+.command-status--failed,
+.command-status--abandoned {
+  color: #ff9b9b;
+}
+@media (max-width: 750px) {
+  .control-page {
+    padding: 20px 12px;
+  }
+  .control-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .control-layout {
+    grid-template-columns: 1fr;
+  }
+}

@@ -38,7 +38,7 @@ class V6Config:
     min_turnaround_minutes: int = 45
     seed: int = 42
 
-# India-first 30-airport synthetic world.
+# India-first synthetic world: 45 domestic airports.
 AIRPORT_ROWS = [
     ("VIDP","Delhi",28.5562,77.1000,24),
     ("VABB","Mumbai",19.0896,72.8656,24),
@@ -70,12 +70,38 @@ AIRPORT_ROWS = [
     ("VIBY","Bareilly",28.4221,79.4508,5),
     ("VIAR","Amritsar",31.7096,74.7973,8),
     ("VISR","Srinagar",33.9871,74.7742,7),
+    ("VEGY","Gaya",24.7443,84.9512,6),
+    ("VEDH","Darbhanga",26.1928,85.9169,6),
+    ("VEPU","Purnea",25.7596,87.4100,4),
+    ("VARP","Raipur",21.1804,81.7388,10),
+    ("VABI","Bilaspur",21.9884,82.1110,5),
+    ("VEAP","Ambikapur",22.993333,83.192778,4),
+    ("VERC","Ranchi",23.3143,85.3217,9),
+    ("VEDO","Deoghar",24.44567,86.7070,5),
+    ("VEBN","Varanasi",25.45117,82.85867,10),
+    ("VIAL","Prayagraj",25.4401,81.7339,7),
+    ("VEJH","Jharsuguda",21.91483,84.04867,6),
+    ("VEBD","Bagdogra",26.6812,88.3286,9),
+    ("VEIM","Imphal",24.7600,93.8967,8),
+    ("VEAT","Agartala",23.890667,91.239333,8),
+    ("VOPB","Port Blair",11.6412,92.7297,8),
 ]
 
 AIRPORTS: Dict[str, Airport] = {
     icao: Airport(icao, name, lat, lon, "IN", cap)
     for icao, name, lat, lon, cap in AIRPORT_ROWS
 }
+
+# Optional destinations for explicitly requested long-distance simulation.
+# Coordinates are airport reference points; these routes are outside the
+# original India-focused training distribution and require model validation.
+for _code, _name, _lat, _lon, _country in [
+    ("OMDB", "Dubai", 25.2532, 55.3657, "AE"),
+    ("WSSS", "Singapore", 1.3502, 103.9940, "SG"),
+    ("EGLL", "London Heathrow", 51.4700, -0.4543, "GB"),
+    ("KJFK", "New York JFK", 40.6413, -73.7781, "US"),
+]:
+    AIRPORTS[_code] = Airport(_code, _name, _lat, _lon, _country, 20)
 
 # Directed trunk + regional network. The scheduler uses these as recurring services.
 ROUTE_PAIRS = [
@@ -98,7 +124,27 @@ ROUTE_PAIRS = [
     ("VIAR","VIDP"),("VISR","VIDP"),("VOBZ","VOMM"),
     ("VOBZ","VOBL"),("VABM","VOBL"),("VAAU","VABB"),
     ("VOPC","VOMM"),("VIST","VIDP"),("VISM","VIDP"),("VIBY","VIDP"),
+    ("VIDP","VEGY"),("VEGY","VIDP"),("VIDP","VEDH"),("VEDH","VIDP"),
+    ("VECC","VEPU"),("VEPU","VECC"),("VIDP","VARP"),("VARP","VIDP"),
+    ("VABI","VABB"),("VABB","VABI"),("VEAP","VERC"),("VERC","VEAP"),
+    ("VERC","VIDP"),("VIDP","VERC"),("VEDO","VECC"),("VECC","VEDO"),
+    ("VEBN","VIDP"),("VIDP","VEBN"),("VIAL","VABB"),("VABB","VIAL"),
+    ("VEJH","VOBL"),("VOBL","VEJH"),("VEBD","VECC"),("VECC","VEBD"),
+    ("VEIM","VEGT"),("VEGT","VEIM"),("VEAT","VECC"),("VECC","VEAT"),
+    ("VOPB","VOMM"),("VOMM","VOPB"),
 ]
+# Complete one reverse link for each domestic airport that otherwise had
+# no inbound or outbound service. Append after the existing pairs so existing
+# route identifiers stay stable.
+for _airport in AIRPORT_ROWS:
+    _icao = _airport[0]
+    if not any(origin == _icao for origin, _ in ROUTE_PAIRS):
+        _incoming = next((origin for origin, dest in ROUTE_PAIRS if dest == _icao), None)
+        if _incoming is not None: ROUTE_PAIRS.append((_icao, _incoming))
+    if not any(dest == _icao for _, dest in ROUTE_PAIRS):
+        _outgoing = next((dest for origin, dest in ROUTE_PAIRS if origin == _icao), None)
+        if _outgoing is not None: ROUTE_PAIRS.append((_outgoing, _icao))
+
 def _haversine(a, b):
     import math
     r=6371.0088
