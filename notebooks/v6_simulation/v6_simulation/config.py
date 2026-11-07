@@ -22,6 +22,7 @@ class Route:
 
 @dataclass(frozen=True)
 class V6Config:
+    traffic_multiplier: int = 1
     base_week_days: int = 7
     flights_per_route_default: int = 1
     cancellation_probability: float = 0.035

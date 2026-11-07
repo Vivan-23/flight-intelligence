@@ -38,3 +38,9 @@ The worker is sequential. The system has not been demonstrated to sustain a 50-f
 ## Branches
 
 `v1` is the baseline snapshot; continue development on `main` and create a future `v2` when ready. Never commit secrets or local raw datasets.
+
+## Higher traffic scenario (main)
+
+The simulator supports `--traffic-multiplier` from 1 to 8. `6` produces approximately 47 airborne scheduled flights averaged over operating hours in the deterministic base week, but peaks near 78 and includes quieter periods. This is a schedule target, not a measured throughput guarantee. Use a new `--run-prefix` and a start date later than saved runs when testing; otherwise existing flight IDs and latest-state timestamps can collide. Week 1 is recommended for this test because later randomized weeks reference base-flight rows. The default Compose run remains at multiplier 1 until the higher-load GPU run is benchmarked.
+
+Example worker arguments: `--week 1 --start-date 2026-11-30 --traffic-multiplier 6 --run-prefix traffic50 --realtime-ticks 0`. The simulation currently processes flights sequentially; 50 active flights may greatly increase latency.

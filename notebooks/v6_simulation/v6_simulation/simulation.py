@@ -6,7 +6,7 @@ from .validator import validate_schedule
 
 def build_seven_weeks(start_date="2026-09-07", seed=42, config=None):
     config=config or V6Config(seed=seed)
-    base=build_base_week(start_date)
+    base=build_base_week(start_date, traffic_multiplier=config.traffic_multiplier)
     report1=validate_schedule(base,week=1,config=config)
     weeks=[base]; reports=[report1]; events=[[]]
     for week in range(2,8):

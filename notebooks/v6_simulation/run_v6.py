@@ -271,10 +271,13 @@ def import_v6():
 def run(args):
     build_seven_weeks, validate_schedule, make_v5_seed = import_v6()
 
+    from v6_simulation.config import V6Config
+
     # 1. Build the synthetic aviation world.
     sim = build_seven_weeks(
         start_date=args.start_date,
         seed=args.seed,
+        config=V6Config(seed=args.seed, traffic_multiplier=args.traffic_multiplier),
     )
 
     week_index = args.week - 1
@@ -282,6 +285,17 @@ def run(args):
         raise ValueError("--week must be between 1 and 7")
 
     flights = sim["weeks"][week_index]
+    # Give a deliberately new run distinct IDs so historical snapshots cannot
+    # overwrite its timestamps or mix with the previous schedule.
+    if args.run_prefix:
+        import re
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,12}", args.run_prefix):
+            raise ValueError("--run-prefix must be 1-12 letters, digits, _ or -")
+        for flight in flights:
+            flight.flight_id = f"{args.run_prefix}-{flight.flight_id}"
+            flight.base_flight_id = f"{args.run_prefix}-{flight.base_flight_id}"
+            if len(flight.flight_id) > 50 or len(flight.base_flight_id) > 50:
+                raise ValueError("Namespaced flight ID exceeds backend limit")
     report = sim["reports"][week_index]
 
     print("\n" + "=" * 72)
@@ -484,6 +498,9 @@ def parse_args():
     parser = argparse.ArgumentParser(
         description="Run V6 synthetic flights through the existing V5 generator."
     )
+    parser.add_argument("--traffic-multiplier", type=int, default=1, choices=range(1, 9),
+                        help="Multiply route frequency (6 targets ~47 concurrently airborne during active hours).")
+    parser.add_argument("--run-prefix", default="", help="Unique prefix for flight IDs in this simulation run.")
     parser.add_argument(
         "--week",
         type=int,
