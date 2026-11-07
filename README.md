@@ -7,13 +7,14 @@ A simulated flight tracking application: V5/V6 Python flight simulator, RabbitMQ
 - Docker Desktop with Compose and NVIDIA GPU support, NVIDIA driver and sufficient VRAM; the simulation image includes CUDA PyTorch.
 - Node.js and npm for the frontend.
 - A TabPFN token and access to the required model weights.
-- **External dataset required:** supply `data/gold/synthetic/train.parquet`, `validation.parquet`, and `test.parquet`. These files are approximately 1 GB in the original environment and are not included. The synthetic-data generator depends on separately sourced gold reference data; see `docs/SYNTHETIC_TRAJECTORIES.md` and `docs/DATA_PIPELINE.md`. Rebuilding them from scratch requires that reference data and is not a one-command process. The included checkpoint is `models/trajectory_gru_best.pt`.
+- **ML dataset:** The three required parquet files are included as split ZIP parts in `data/ml-dataset/` (approximately 1 GB). The included checkpoint is `models/trajectory_gru_best.pt`. The generator itself also depends on separately sourced reference data; see `docs/SYNTHETIC_TRAJECTORIES.md`.
 
 ## Run
 
-Copy `.env.example` to `.env`, set your own token and database/broker passwords, and place the dataset files at the paths above. From the repository directory:
+Copy `.env.example` to `.env` and set your own token and database/broker passwords. From the repository directory, restore the checksummed dataset (the script refuses to overwrite existing files):
 
 ```powershell
+python scripts/restore_ml_data.py
 docker compose up -d --build
 cd frontend
 npm ci
