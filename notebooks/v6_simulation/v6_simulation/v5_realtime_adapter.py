@@ -1,0 +1,51 @@
+"""Adapter between V5's notebook-owned realtime states and V6's predictor API."""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, Mapping
+
+import pandas as pd
+
+
+class FlightCompleted(Exception):
+    """The predictor has reached its destination and has no next observation."""
+
+
+class V5RealtimePredictor:
+    """Expose loaded V5 realtime states as the callback expected by V6.
+
+    ``states`` must contain one V5 ``RealTimeFlightState`` per V6 flight ID.
+    ``update`` is the V5 notebook's ``realtime_update_flight`` function after
+    it has loaded the shared ML models.  Keeping the models in the notebook
+    process prevents a second copy of GRU/HGB/TabPFN from being loaded.
+    """
+
+    def __init__(
+        self,
+        states: Mapping[str, Any],
+        update: Callable[..., Any],
+        *,
+        step_seconds: int = 10,
+    ) -> None:
+        if step_seconds <= 0:
+            raise ValueError("step_seconds must be > 0")
+        self.states = dict(states)
+        self.update = update
+        self.step_seconds = step_seconds
+
+    def __call__(self, history: pd.DataFrame, _destination_lat: float, _destination_lon: float) -> pd.DataFrame:
+        if "trajectory_id" not in history.columns:
+            raise ValueError("V5 history must contain trajectory_id")
+        flight_id = str(history.iloc[-1]["trajectory_id"])
+        state = self.states.get(flight_id)
+        if state is None:
+            raise KeyError(f"No loaded V5 realtime state for {flight_id}")
+
+        output, _timing = self.update(state, step_seconds=self.step_seconds)
+        if getattr(state, "reached", False):
+            raise FlightCompleted(flight_id)
+        if output is None:
+            raise RuntimeError(f"V5 returned no observation for {flight_id}")
+        if float(output["dt_sec"]) != float(self.step_seconds):
+            raise RuntimeError("V5 output violated the fixed world-clock step")
+        return pd.DataFrame([output])

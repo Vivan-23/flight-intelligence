@@ -1,0 +1,13 @@
+import { act, renderHook, waitFor, cleanup } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const mocks = vi.hoisted(()=>({ options: null as any, stop: vi.fn().mockResolvedValue(undefined), start: vi.fn().mockResolvedValue(undefined), flight:vi.fn(), states:vi.fn(), airports:vi.fn(), one:vi.fn(), state:vi.fn() }));
+vi.mock("../src/api",()=>({api:{listFlights:mocks.flight,listFlightStates:mocks.states,listAirports:mocks.airports,flight:mocks.one,state:mocks.state}}));
+vi.mock("../src/realtime",()=>({createFlightStateConnection:(options:any)=>{mocks.options=options;return {stop:mocks.stop,onclose:vi.fn()};},startDashboardConnection:mocks.start}));
+import { useFlightData } from "../src/hooks/useFlightData";
+const point={flightId:"F1",timestampUtc:"2026-11-23T06:30:00Z",latitude:20,longitude:77};
+beforeEach(()=>{vi.clearAllMocks();mocks.flight.mockResolvedValue([{flightId:"F1"}]);mocks.states.mockResolvedValue([point]);mocks.airports.mockResolvedValue([]);mocks.one.mockResolvedValue({flightId:"F1"});mocks.state.mockResolvedValue(point);});
+afterEach(cleanup);
+it("loads REST before exposing the dashboard and refetches after reconnect",async()=>{const {result}=renderHook(()=>useFlightData());await waitFor(()=>expect(result.current.loading).toBe(false));expect(result.current.states.F1.latitude).toBe(20);const before=mocks.states.mock.calls.length;act(()=>mocks.options.onReconnect());await waitFor(()=>expect(mocks.states.mock.calls.length).toBeGreaterThan(before));});
+it("scopes a detail page to a flight and ignores other flight events",async()=>{const {result}=renderHook(()=>useFlightData("F1"));await waitFor(()=>expect(result.current.loading).toBe(false));expect(mocks.options.flightId).toBe("F1");expect(mocks.start.mock.calls[0][2]).toBe("F1");act(()=>mocks.options.onState({...point,flightId:"OTHER"}));expect(result.current.states.OTHER).toBeUndefined();expect(mocks.flight).not.toHaveBeenCalled();});
+it("stops the connection on unmount",async()=>{const {unmount,result}=renderHook(()=>useFlightData());await waitFor(()=>expect(result.current.loading).toBe(false));unmount();expect(mocks.stop).toHaveBeenCalled();});
+it("shows snapshot failure and supports explicit retry",async()=>{mocks.flight.mockRejectedValue(new Error("Backend unavailable"));const {result}=renderHook(()=>useFlightData());await waitFor(()=>expect(result.current.error).toBe("Backend unavailable"));mocks.flight.mockResolvedValue([{flightId:"F1"}]);act(()=>result.current.retry());await waitFor(()=>expect(result.current.error).toBeNull());});

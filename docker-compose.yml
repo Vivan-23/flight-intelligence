@@ -1,0 +1,71 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: flightintelligence
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-flightintelligence_dev}
+    ports:
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: flight_intelligence
+      POSTGRES_USER: flightintelligence
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flightintelligence_dev}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flightintelligence -d flight_intelligence"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: .
+      dockerfile: FlightIntelligenceBackend/FlightIntelligenceBackend/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__FlightIntelligenceDb: Host=database;Port=5432;Database=flight_intelligence;Username=flightintelligence;Password=${POSTGRES_PASSWORD:-flightintelligence_dev}
+      RabbitMq__Uri: amqp://flightintelligence:${RABBITMQ_PASSWORD:-flightintelligence_dev}@rabbitmq:5672/%2F
+    depends_on:
+      database:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+
+  simulation:
+    gpus: all
+    environment:
+      FLIGHT_INTELLIGENCE_ROOT: /app
+      BACKEND_URL: http://api:8080
+      RABBITMQ_URL: amqp://flightintelligence:${RABBITMQ_PASSWORD:-flightintelligence_dev}@rabbitmq:5672/%2F
+      TABPFN_TOKEN: ${TABPFN_TOKEN:?Set TABPFN_TOKEN in the project .env file.}
+      CUDA_VISIBLE_DEVICES: "0"
+    build:
+      context: .
+      dockerfile: notebooks/v6_simulation/Dockerfile
+    command: ["--week", "1", "--start-date", "2026-11-09", "--realtime-ticks", "0"]
+    depends_on:
+      api:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data:ro
+      - ./models:/app/models:ro
+      # Development: use the current V6 worker code without rebuilding the
+      # multi-gigabyte CUDA image after every Python-only change.
+      - ./notebooks/v6_simulation:/app/notebooks/v6_simulation:ro
+    restart: on-failure
+
+volumes:
+  postgres_data:

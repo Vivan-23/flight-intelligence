@@ -1,0 +1,69 @@
+from datetime import datetime, timedelta, timezone
+from typing import List
+import math
+
+from .config import AIRPORTS, ROUTES
+from .schemas import FlightInstance
+
+AIRLINES = [
+    ("AI","Air India","A320"),
+    ("6E","IndiGo","A320"),
+    ("UK","Vistara","A320"),
+    ("IX","Air India Express","B737"),
+    ("SG","SpiceJet","B737"),
+]
+WAVES = [(5,30),(7,15),(9,45),(12,0),(14,30),(17,0),(19,30),(21,30)]
+
+def _duration_minutes(distance_km: float) -> int:
+    cruise=760.0
+    block = distance_km/cruise*60.0 + 35.0
+    return max(55, int(round(block)))
+
+def _pick_airline(route_index, day, wave):
+    return AIRLINES[(route_index + day + wave) % len(AIRLINES)]
+
+def _assign_aircraft(flights):
+    # Deterministic greedy tail assignment with turnaround constraints.
+    tails=[]
+    last_end={}
+    for f in sorted(flights, key=lambda x:x.scheduled_departure):
+        chosen=None
+        for tail in tails:
+            if last_end[tail] <= f.scheduled_departure - timedelta(minutes=45):
+                chosen=tail
+                break
+        if chosen is None:
+            chosen=f"VT-V6-{len(tails)+1:03d}"
+            tails.append(chosen)
+        f.aircraft_id=chosen
+        last_end[chosen]=f.scheduled_arrival
+    return flights
+
+def build_base_week(start_date="2026-09-07") -> List[FlightInstance]:
+    start=datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+    flights=[]
+    seq=1
+    for day in range(7):
+        day_start=start+timedelta(days=day)
+        for ri,route in enumerate(ROUTES):
+            freq=route.min_daily
+            for occurrence in range(freq):
+                wave=WAVES[(ri+day+occurrence)%len(WAVES)]
+                dep=day_start.replace(hour=wave[0],minute=wave[1],second=0,microsecond=0)
+                # Small deterministic wave staggering prevents mass simultaneous departures.
+                dep += timedelta(minutes=(ri*7 + occurrence*17)%43)
+                arr=dep+timedelta(minutes=_duration_minutes(route.distance_km))
+                airline_iata,_,model=_pick_airline(ri,day,occurrence)
+                num=1000+((ri*7+day*11+occurrence)%8000)
+                fid=f"V6B-{day+1:02d}-{ri+1:03d}-{occurrence+1}"
+                flights.append(FlightInstance(
+                    flight_id=fid, base_flight_id=fid, week=1,
+                    day_of_week=day, origin=route.origin, destination=route.destination,
+                    scheduled_departure=dep, scheduled_arrival=arr,
+                    actual_departure=dep, actual_arrival=arr, status="SCHEDULED",
+                    airline=airline_iata, flight_number=f"{airline_iata}{num}",
+                    aircraft_id="", aircraft_model=model, distance_km=route.distance_km,
+                    route_id=route.route_id
+                ))
+                seq+=1
+    return _assign_aircraft(flights)

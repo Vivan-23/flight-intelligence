@@ -1,0 +1,115 @@
+from dataclasses import dataclass
+from typing import Dict, List, Tuple
+
+@dataclass(frozen=True)
+class Airport:
+    icao: str
+    name: str
+    lat: float
+    lon: float
+    country: str = "IN"
+    capacity_per_hour: int = 20
+    timezone: str = "UTC"
+
+@dataclass(frozen=True)
+class Route:
+    route_id: str
+    origin: str
+    destination: str
+    distance_km: float
+    min_daily: int = 1
+    max_daily: int = 2
+
+@dataclass(frozen=True)
+class V6Config:
+    base_week_days: int = 7
+    flights_per_route_default: int = 1
+    cancellation_probability: float = 0.035
+    delay_probability: float = 0.42
+    max_delay_minutes: int = 240
+    extra_flight_probability: float = 0.10
+    weather_event_probability_per_day: float = 0.30
+    operational_event_probability_per_day: float = 0.35
+    disaster_probability_per_week: float = 0.10
+    congestion_probability_per_airport_day: float = 0.18
+    max_extra_flights_per_day: int = 12
+    airport_capacity_buffer: float = 0.85
+    min_turnaround_minutes: int = 45
+    seed: int = 42
+
+# India-first 30-airport synthetic world.
+AIRPORT_ROWS = [
+    ("VIDP","Delhi",28.5562,77.1000,24),
+    ("VABB","Mumbai",19.0896,72.8656,24),
+    ("VOBL","Bengaluru",13.1986,77.7066,22),
+    ("VOHS","Hyderabad",17.2403,78.4294,20),
+    ("VECC","Kolkata",22.6547,88.4467,18),
+    ("VOMM","Chennai",12.9941,80.1709,20),
+    ("VOTV","Thiruvananthapuram",8.4821,76.9201,12),
+    ("VAAH","Ahmedabad",23.0772,72.6347,14),
+    ("VIJP","Jaipur",26.8242,75.8122,12),
+    ("VILK","Lucknow",26.7606,80.8893,12),
+    ("VOML","Mangaluru",12.9613,74.8901,10),
+    ("VOCI","Kochi",10.1520,76.4019,12),
+    ("VOCL","Kozhikode",11.1368,75.9553,9),
+    ("VOTR","Tiruchirappalli",10.7654,78.7097,8),
+    ("VOGO","Goa",15.3808,73.8314,12),
+    ("VAPO","Pune",18.5821,73.9197,14),
+    ("VABO","Vadodara",22.3362,73.2263,8),
+    ("VAID","Indore",22.7225,75.8011,10),
+    ("VEBS","Bhubaneswar",20.2444,85.8178,10),
+    ("VEPT","Patna",25.5913,85.0879,9),
+    ("VEGT","Guwahati",26.1061,91.5859,10),
+    ("VAAU","Aurangabad",19.8627,75.3981,7),
+    ("VABM","Belagavi",15.8593,74.6183,7),
+    ("VOBZ","Vijayawada",16.5304,80.7968,8),
+    ("VOPC","Pondicherry",11.9680,79.8100,6),
+    ("VIST","Satna",24.5623,80.8549,5),
+    ("VISM","Shimla",31.0818,77.0680,5),
+    ("VIBY","Bareilly",28.4221,79.4508,5),
+    ("VIAR","Amritsar",31.7096,74.7973,8),
+    ("VISR","Srinagar",33.9871,74.7742,7),
+]
+
+AIRPORTS: Dict[str, Airport] = {
+    icao: Airport(icao, name, lat, lon, "IN", cap)
+    for icao, name, lat, lon, cap in AIRPORT_ROWS
+}
+
+# Directed trunk + regional network. The scheduler uses these as recurring services.
+ROUTE_PAIRS = [
+    ("VIDP","VABB"),("VIDP","VOBL"),("VIDP","VOHS"),("VIDP","VECC"),
+    ("VIDP","VOMM"),("VIDP","VAAH"),("VIDP","VIJP"),("VIDP","VILK"),
+    ("VIDP","VEPT"),("VIDP","VEGT"),("VIDP","VIAR"),("VIDP","VISR"),
+    ("VABB","VOBL"),("VABB","VOHS"),("VABB","VOMM"),("VABB","VOCI"),
+    ("VABB","VOGO"),("VABB","VAPO"),("VABB","VAAH"),("VABB","VAID"),
+    ("VOBL","VOHS"),("VOBL","VOMM"),("VOBL","VOCI"),("VOBL","VOGO"),
+    ("VOBL","VOML"),("VOBL","VECC"),("VOBL","VOBZ"),
+    ("VOHS","VOMM"),("VOHS","VOCI"),("VOHS","VECC"),("VOHS","VAAH"),
+    ("VOMM","VOCI"),("VOMM","VOTV"),("VOMM","VECC"),("VOMM","VOGO"),
+    ("VECC","VEBS"),("VECC","VEPT"),("VECC","VEGT"),("VECC","VILK"),
+    ("VAAH","VAPO"),("VAAH","VABO"),("VAAH","VILK"),
+    ("VAPO","VAID"),("VAPO","VAAU"),("VAPO","VOGO"),
+    ("VOCI","VOTV"),("VOCI","VOCL"),("VOCI","VOTR"),
+    ("VOGO","VOML"),("VOGO","VOTV"),("VOGO","VEBS"),
+    ("VIJP","VILK"),("VIJP","VEPT"),("VIJP","VIDP"),
+    ("VILK","VEPT"),("VEPT","VEGT"),("VEGT","VISR"),
+    ("VIAR","VIDP"),("VISR","VIDP"),("VOBZ","VOMM"),
+    ("VOBZ","VOBL"),("VABM","VOBL"),("VAAU","VABB"),
+    ("VOPC","VOMM"),("VIST","VIDP"),("VISM","VIDP"),("VIBY","VIDP"),
+]
+def _haversine(a, b):
+    import math
+    r=6371.0088
+    p1,p2=math.radians(a.lat),math.radians(b.lat)
+    dp=math.radians(b.lat-a.lat); dl=math.radians(b.lon-a.lon)
+    x=math.sin(dp/2)**2+math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
+    return 2*r*math.asin(math.sqrt(x))
+
+ROUTES: List[Route] = []
+for i,(o,d) in enumerate(ROUTE_PAIRS,1):
+    dist=_haversine(AIRPORTS[o],AIRPORTS[d])
+    freq=2 if dist > 700 else 1
+    ROUTES.append(Route(f"R{i:03d}",o,d,round(dist,1),freq,freq))
+
+DEFAULT_CONFIG = V6Config()
