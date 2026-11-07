@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Marker, Tooltip } from "react-leaflet";
-import { divIcon, type Marker as LeafletMarker } from "leaflet";
+import { Marker, Tooltip, useMap } from "react-leaflet";
+import { divIcon, DomUtil, type Marker as LeafletMarker } from "leaflet";
 import type { FlightView } from "./types";
 import { markerColors, motion } from "./domain";
-import {
-  displayPosition,
-  segmentDuration,
-} from "./motionDisplay";
+import { AircraftMotion } from "./aircraftMotion";
 /** Animate to each received position without changing the saved observations. */
 export function AircraftMarker({
   flight,
@@ -21,10 +18,8 @@ export function AircraftMarker({
 }) {
   const state = flight.state!;
   const ref = useRef<LeafletMarker>(null);
-  const arrivals = useRef<number[]>([]);
-  const previousArrival = useRef<number | null>(null);
-  const previousTimestamp = useRef<string | null>(null);
-  const previousObserved = useRef<{ lat: number; lng: number } | null>(null);
+  const map = useMap();
+  const animator = useRef<AircraftMotion | null>(null);
   const initial = useRef<[number, number]>([state.latitude, state.longitude]);
   const heading = Number.isFinite(state.trackDeg) ? state.trackDeg : 0;
   const color = selected
@@ -49,56 +44,78 @@ export function AircraftMarker({
     [heading, color],
   );
   useEffect(() => {
-    const marker = ref.current;
-    if (!marker) return;
     const now = performance.now();
-    const target = { lat: state.latitude, lng: state.longitude };
-    const from = marker.getLatLng();
-    const isNew = previousTimestamp.current !== state.timestampUtc;
-    const priorTarget = isNew ? previousObserved.current : null;
-    if (isNew) {
-      previousObserved.current = target;
-      if (previousArrival.current !== null) {
-        const gap = (now - previousArrival.current) / 1000;
-        if (gap > 0 && gap < 120)
-          arrivals.current = [...arrivals.current, gap].slice(-8);
-      }
-      previousArrival.current = now;
-      previousTimestamp.current = state.timestampUtc;
-    }
-    if (!live) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      marker.setLatLng([target.lat, target.lng]);
-      return;
-    }
-    // Begin at the current on-screen position, even when a new observation
-    // arrives before the previous transition completes.
-    const duration = segmentDuration(arrivals.current);
-    let frame = 0;
-    const animate = (clock: number) => {
-      const elapsed = Math.max(0, clock - now);
-      const point = displayPosition(
-        from,
-        target,
-        elapsed,
-        duration,
-        state.groundSpeedKt,
-        state.trackDeg,
-        priorTarget,
+    if (!animator.current)
+      animator.current = new AircraftMotion(
+        { lat: state.latitude, lng: state.longitude },
+        now,
       );
-      marker.setLatLng([point.lat, point.lng]);
-      frame = requestAnimationFrame(animate);
-    };
-    frame = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(frame);
+    animator.current.observe(
+      {
+        lat: state.latitude,
+        lng: state.longitude,
+        timestamp: Date.parse(state.timestampUtc),
+        speed: state.groundSpeedKt,
+        heading: state.trackDeg,
+      },
+      now,
+    );
   }, [
     state.latitude,
     state.longitude,
     state.timestampUtc,
     state.groundSpeedKt,
     state.trackDeg,
-    live,
   ]);
+  const stopped = ["ARRIVED", "LANDED", "COMPLETED", "CANCELLED"].includes(
+    flight.status.toUpperCase(),
+  );
+  useEffect(() => {
+    const marker = ref.current as (LeafletMarker & { update(): LeafletMarker }) | null;
+    if (!marker) return;
+    // Leaflet rounds marker coordinates. Keep fractional screen coordinates
+    // so subpixel movement remains visible at every zoom level.
+    const originalUpdate = marker.update;
+    marker.update = function () {
+      originalUpdate.call(this);
+      const element = this.getElement();
+      if (element)
+        DomUtil.setPosition(
+          element,
+          map.project(this.getLatLng()).subtract(map.getPixelOrigin()),
+        );
+      return this;
+    };
+    let frame = 0;
+    const reduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const animate = (now: number) => {
+      const controller = animator.current;
+      if (controller) {
+        const point = controller.step(now);
+        marker.setLatLng([point.lat, point.lng]);
+        const plane = marker
+          .getElement()
+          ?.querySelector<HTMLElement>(".aircraft-icon");
+        if (plane)
+          plane.style.transform = "rotate(" + controller.heading + "deg)";
+      }
+      frame = requestAnimationFrame(animate);
+    };
+    if (live && !stopped && !reduced) frame = requestAnimationFrame(animate);
+    return () => {
+      cancelAnimationFrame(frame);
+      marker.update = originalUpdate;
+    };
+  }, [map, live, stopped]);
+  useEffect(() => {
+    if (
+      stopped ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      ref.current?.setLatLng([state.latitude, state.longitude]);
+  }, [stopped, state.latitude, state.longitude]);
   return (
     <Marker
       ref={ref}

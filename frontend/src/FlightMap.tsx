@@ -344,7 +344,7 @@ export default function FlightMap({
         <span>
           <i className="key-route" /> Recorded covered path
         </span>
-        <span>Aircraft motion estimated briefly between updates</span>
+        <span>Aircraft positions estimated between observations</span>
         {historyError && <span>Could not load saved path; retrying...</span>}
       </div>
     </div>
