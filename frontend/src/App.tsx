@@ -4,18 +4,20 @@ import { formatDate } from "./formatters";
 import type { FlightView } from "./types";
 import FlightMap from "./FlightMap";
 import "./styles.css";
+import { HistoricalPage } from "./HistoricalPage";
 import { FlightDetailPage } from "./FlightDetailPage";
 import { FlightFilters } from "./FlightFilters";
 import { FlightTable } from "./FlightTable";
 import { emptyFilters, flightStatus, matchesFilters } from "./domain";
 
 function Dashboard() {
-  const [mapOnly, setMapOnly] = useState(() => window.location.hash === "#map");
+  const [pageHash, setPageHash] = useState(() => window.location.hash);
   useEffect(() => {
-    const navigate = () => setMapOnly(window.location.hash === "#map");
+    const navigate = () => setPageHash(window.location.hash);
     window.addEventListener("hashchange", navigate);
     return () => window.removeEventListener("hashchange", navigate);
   }, []);
+  const mapOnly = pageHash === "#map" || pageHash === "#history";
   const {
     flights,
     states,
@@ -65,6 +67,15 @@ function Dashboard() {
         </p>
       </main>
     );
+  if (pageHash === "#history")
+    return (
+      <HistoricalPage
+        flights={flights}
+        airports={airports}
+        loading={loading}
+        error={error}
+      />
+    );
   if (mapOnly)
     return (
       <main className="map-page">
@@ -89,6 +100,7 @@ function Dashboard() {
         />
         <nav className="map-toolbar" aria-label="Map navigation">
           <a href="#">← Dashboard</a>
+          <a href="#history">History ↶</a>
           <strong>India airspace</strong>
           <span>
             {activeFlights.length} active · {status} ·{" "}
@@ -107,6 +119,9 @@ function Dashboard() {
     <main className="app-shell">
       <a className="open-map" href="#map">
         Open full-window map ↗
+      </a>
+      <a className="open-map" href="#history">
+        Explore history ↶
       </a>
       <header className="topbar">
         <div>

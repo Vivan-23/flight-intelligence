@@ -18,6 +18,7 @@ import { FlightInspector } from "./FlightInspector";
 
 type Props = {
   filtersContent?: ReactNode;
+  historicalAt?: number;
   scheduleFlights: FlightView[];
   flights: FlightView[];
   airports: Record<string, Airport>;
@@ -28,6 +29,7 @@ type Props = {
 
 export default function FlightMap({
   filtersContent,
+  historicalAt,
   scheduleFlights,
   flights,
   airports,
@@ -102,8 +104,9 @@ export default function FlightMap({
     setTrails((previous) => {
       const next = { ...previous };
       const activeIds = new Set(flights.map((flight) => flight.flightId));
-      for (const id of Object.keys(next))
-        if (!activeIds.has(id)) delete next[id];
+      if (historicalAt == null)
+        for (const id of Object.keys(next))
+          if (!activeIds.has(id)) delete next[id];
       for (const flight of flights) {
         const state = flight.state;
         if (
@@ -127,9 +130,13 @@ export default function FlightMap({
       }
       return next;
     });
-  }, [flights]);
+  }, [flights, historicalAt]);
   const route = selected
-    ? (trails[selected.flightId] || []).map((point) => point.position)
+    ? (trails[selected.flightId] || [])
+        .filter(
+          (point) => historicalAt == null || point.timestamp <= historicalAt,
+        )
+        .map((point) => point.position)
     : [];
   const visibleFlights = flights.filter((f) =>
     [
