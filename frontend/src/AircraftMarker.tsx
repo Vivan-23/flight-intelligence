@@ -5,7 +5,6 @@ import type { FlightView } from "./types";
 import { markerColors, motion } from "./domain";
 import {
   displayPosition,
-  GAP_MOTION_MS,
   segmentDuration,
 } from "./motionDisplay";
 /** Animate to each received position without changing the saved observations. */
@@ -25,6 +24,7 @@ export function AircraftMarker({
   const arrivals = useRef<number[]>([]);
   const previousArrival = useRef<number | null>(null);
   const previousTimestamp = useRef<string | null>(null);
+  const previousObserved = useRef<{ lat: number; lng: number } | null>(null);
   const initial = useRef<[number, number]>([state.latitude, state.longitude]);
   const heading = Number.isFinite(state.trackDeg) ? state.trackDeg : 0;
   const color = selected
@@ -55,7 +55,9 @@ export function AircraftMarker({
     const target = { lat: state.latitude, lng: state.longitude };
     const from = marker.getLatLng();
     const isNew = previousTimestamp.current !== state.timestampUtc;
+    const priorTarget = isNew ? previousObserved.current : null;
     if (isNew) {
+      previousObserved.current = target;
       if (previousArrival.current !== null) {
         const gap = (now - previousArrival.current) / 1000;
         if (gap > 0 && gap < 120)
@@ -82,10 +84,10 @@ export function AircraftMarker({
         duration,
         state.groundSpeedKt,
         state.trackDeg,
+        priorTarget,
       );
       marker.setLatLng([point.lat, point.lng]);
-      if (elapsed < Math.max(duration, GAP_MOTION_MS))
-        frame = requestAnimationFrame(animate);
+      frame = requestAnimationFrame(animate);
     };
     frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);

@@ -28,3 +28,19 @@ describe("30 second gap motion",()=>{
   it("starts a new update at the exact current displayed position",()=>{const from={lat:20,lng:77},to={lat:21,lng:78};expect(displayPosition(from,to,0,5000,200,90)).toEqual(from);});
   it("does not guess movement when heading or speed is missing",()=>{const p={lat:20,lng:77};expect(extrapolatedPosition(p,null,90,10000)).toEqual(p);expect(extrapolatedPosition(p,200,null,10000)).toEqual(p);});
 });
+
+describe("continuous catch-up", () => {
+  it("reaches the preceding observation before chasing the new one", () => {
+    const x = {lat:20,lng:77}, y = {lat:20,lng:78}, z = {lat:20,lng:79};
+    const mid = displayPosition(x,z,500,4000,null,null,y);
+    expect(mid.lng).toBeGreaterThan(x.lng); expect(mid.lng).toBeLessThan(y.lng);
+    expect(displayPosition(x,z,1000,4000,null,null,y)).toEqual(y);
+    const chase = displayPosition(x,z,2000,4000,null,null,y);
+    expect(chase.lng).toBeGreaterThan(y.lng); expect(chase.lng).toBeLessThan(z.lng);
+  });
+  it("keeps advancing gradually during a long gap", () => {
+    const x={lat:20,lng:77}, y={lat:20,lng:78};
+    const a=displayPosition(x,y,30000,30000,200,90), b=displayPosition(x,y,31000,30000,200,90), c=displayPosition(x,y,60000,30000,200,90);
+    expect(b.lng).toBeGreaterThan(a.lng); expect(c.lng).toBeGreaterThan(b.lng);
+  });
+});

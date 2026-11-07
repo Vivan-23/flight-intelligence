@@ -62,17 +62,18 @@ export function extrapolatedPosition(
   };
 }
 export function displayPosition(
-  from: Point,
-  observed: Point,
-  elapsedMs: number,
-  transitionMs: number,
-  speed: number | null | undefined,
-  heading: number | null | undefined,
+  from: Point, observed: Point, elapsedMs: number, transitionMs: number,
+  speed: number | null | undefined, heading: number | null | undefined,
+  previousObserved?: Point | null,
 ): Point {
-  const target = extrapolatedPosition(observed, speed, heading, elapsedMs);
-  return interpolatePosition(
-    from,
-    target,
-    Math.max(0, elapsedMs) / Math.max(1, transitionMs),
-  );
+  const elapsed = Math.max(0, elapsedMs);
+  // Catch up to the previous observation, then gradually chase the newest.
+  const catchupMs = previousObserved ? Math.min(2000, Math.max(250, transitionMs * 0.25)) : 0;
+  if (previousObserved && elapsed < catchupMs)
+    return interpolatePosition(from, previousObserved, elapsed / catchupMs);
+  const start = previousObserved ?? from;
+  const chasing = elapsed - catchupMs;
+  const progress = 1 - Math.exp(-chasing / Math.max(1000, transitionMs));
+  const target = extrapolatedPosition(observed, speed, heading, chasing);
+  return interpolatePosition(start, target, progress);
 }
