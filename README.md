@@ -50,3 +50,8 @@ The default schedule uses `--week 2 --traffic-multiplier 4`, which yields approx
 Live aircraft icons interpolate between observed points and may use a bounded display-only estimate for up to 30 real seconds without an update. The estimate does not become an ML prediction or a saved trajectory point. PostgreSQL data grows over time; no retention policy or automatic backup has been configured.
 
 The control API is unauthenticated and intended for local development; Compose binds the API and RabbitMQ management ports to localhost. Add authentication and deployment-grade access controls before exposing the service to a network.
+
+### Experimental simulation recovery
+
+The checkpoint module and replay identifier tests are experimental building blocks. The worker does not yet save or restore checkpoints; restarting it starts a new run. Do not rely on this module for recovery until the integration and crash tests are complete.
+

@@ -4,6 +4,7 @@ import {
   formatNumber,
   formatDate,
   formatDuration,
+  formatRemainingTime,
   airportLocation,
 } from "./formatters";
 export function FlightCard({
@@ -90,7 +91,7 @@ export function FlightCard({
             : "Schedule unavailable"}
         </span>
         <span>
-          {valid ? `${formatDuration((arrival - now) / 60000)} remaining` : "—"}
+          {valid ? `${formatRemainingTime((arrival - now) / 60000)} remaining` : "—"}
         </span>
       </div>
       <dl>

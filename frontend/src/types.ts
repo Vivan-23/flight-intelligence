@@ -37,6 +37,7 @@ export type PagedResult<T> = {
 export type FlightView = Flight & { state?: FlightState };
 export type Airport = {
   icaoCode: string;
+  timeZone?: string | null;
   name: string;
   city?: string | null;
   country?: string | null;

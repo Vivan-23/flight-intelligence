@@ -25,11 +25,12 @@ public class FlightsController : ControllerBase
         [FromQuery] int? originAirportId = null,
         [FromQuery] int? destinationAirportId = null,
         [FromQuery] string? flightNumber = null,
+        [FromQuery] string? runPrefix = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         CancellationToken ct = default)
     {
-        var result = await _flightService.GetAllAsync(status, originAirportId, destinationAirportId, flightNumber, page, pageSize, ct);
+        var result = await _flightService.GetAllAsync(status, originAirportId, destinationAirportId, flightNumber, page, pageSize, ct, runPrefix);
         return Ok(result);
     }
 

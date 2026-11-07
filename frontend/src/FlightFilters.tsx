@@ -1,5 +1,7 @@
 import type { Airport, FlightView } from "./types";
 import { emptyFilters, type Filters } from "./domain";
+import { Search01Icon, FilterResetIcon } from "hugeicons-react";
+
 export function FlightFilters({
   value,
   onChange,
@@ -33,7 +35,10 @@ export function FlightFilters({
   return (
     <section className="filter-bar" aria-label="Flight filters">
       <label>
-        Search
+        <span className="flex items-center gap-1.5 text-zinc-300">
+          <Search01Icon size={14} className="text-zinc-400" />
+          Search
+        </span>
         <input
           type="search"
           placeholder="Flight number or ID"
@@ -62,9 +67,10 @@ export function FlightFilters({
         "Cancelled",
       ])}
       <button
-        className="secondary-button"
+        className="secondary-button flex items-center justify-center gap-1.5"
         onClick={() => onChange({ ...emptyFilters })}
       >
+        <FilterResetIcon size={14} />
         Reset filters
       </button>
     </section>

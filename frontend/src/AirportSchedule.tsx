@@ -1,5 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Airport, FlightView } from "./types";
+import { API_BASE_URL } from "./api";
+type Weather = {
+  events: { name?: string; day?: number; severity?: number }[];
+  controls: { payload: { weather?: string }; message?: string }[];
+};
 const utcDay = (value: string) =>
   Number.isFinite(Date.parse(value))
     ? new Date(value).toISOString().slice(0, 10)
@@ -23,6 +28,40 @@ export function AirportSchedule({
   flights: FlightView[];
   onClose: () => void;
 }) {
+  const [weather, setWeather] = useState<Weather | null>(null);
+  const [weatherError, setWeatherError] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    let busy = false;
+    const load = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const response = await fetch(
+          API_BASE_URL +
+            "/api/simulation-control/airport-weather/" +
+            encodeURIComponent(airport.icaoCode),
+          { signal: AbortSignal.timeout(10000) },
+        );
+        if (!response.ok) throw new Error("Weather unavailable");
+        const data = (await response.json()) as Weather;
+        if (!cancelled) {
+          setWeather(data);
+          setWeatherError(false);
+        }
+      } catch {
+        if (!cancelled) setWeatherError(true);
+      } finally {
+        busy = false;
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [airport.icaoCode]);
   const [direction, setDirection] = useState<"departures" | "arrivals">(
     "departures",
   );
@@ -60,12 +99,82 @@ export function AirportSchedule({
       >
         ×
       </button>
-      <p className="eyebrow">AIRPORT SCHEDULE</p>
+      <p className="eyebrow">AIRPORT DETAILS</p>
       <h2>{airport.city || airport.name}</h2>
       <p className="note">
         {airport.icaoCode} ·{" "}
         {airport.country === "IN" ? "India" : airport.country} · All times UTC
       </p>
+      <p>{airport.name}</p>
+      <dl className="airport-facts">
+        <div>
+          <dt>ICAO</dt>
+          <dd>{airport.icaoCode}</dd>
+        </div>
+        <div>
+          <dt>Time zone</dt>
+          <dd>{airport.timeZone || "Not available"}</dd>
+        </div>
+        <div>
+          <dt>Latitude</dt>
+          <dd>{airport.latitude.toFixed(4)}°</dd>
+        </div>
+        <div>
+          <dt>Longitude</dt>
+          <dd>{airport.longitude.toFixed(4)}°</dd>
+        </div>
+      </dl>
+      <section
+        className="airport-weather"
+        aria-label="Simulated airport weather"
+      >
+        <h3>Simulated weather</h3>
+        <p className="note">Scenario events, not live weather measurements.</p>
+        {weatherError ? (
+          <p role="status">Weather events unavailable. Retrying…</p>
+        ) : !weather ? (
+          <p>Loading weather events…</p>
+        ) : (
+          <>
+            {!weather.events.length && !weather.controls.length && (
+              <p>No weather events recorded for this airport in this run.</p>
+            )}
+            {!!weather.events.length && (
+              <>
+                <strong>Weekly scenario</strong>
+                <ul>
+                  {weather.events.map((e, i) => (
+                    <li key={i}>
+                      {e.name?.replaceAll("_", " ") || "Weather event"}
+                      {e.day != null ? " · day " + (e.day + 1) : ""}
+                      {e.severity != null
+                        ? " · severity " + Math.round(e.severity * 100) + "%"
+                        : ""}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {!!weather.controls.length && (
+              <>
+                <strong>Applied weather controls</strong>
+                <ul>
+                  {weather.controls.map((e, i) => (
+                    <li key={i}>
+                      {e.message || e.payload.weather?.replaceAll("_", " ")}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="note">
+              Temperature, wind and visibility readings are not supplied by this
+              simulation.
+            </p>
+          </>
+        )}
+      </section>
+      <h3>Flight schedule</h3>
       <div className="schedule-tabs">
         <button
           aria-pressed={departure}

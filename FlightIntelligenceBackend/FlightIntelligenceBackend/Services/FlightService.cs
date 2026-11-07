@@ -14,7 +14,8 @@ public interface IFlightService
         string? flightNumber = null,
         int page = 1,
         int pageSize = 50,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        string? runPrefix = null);
 
     Task<FlightResponseDto?> GetByIdAsync(string flightId, CancellationToken ct = default);
     Task<FlightResponseDto> CreateAsync(CreateFlightDto dto, CancellationToken ct = default);
@@ -43,7 +44,8 @@ public class FlightService : IFlightService
         string? flightNumber = null,
         int page = 1,
         int pageSize = 50,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? runPrefix = null)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
@@ -54,6 +56,9 @@ public class FlightService : IFlightService
             .Include(f => f.OriginAirport)
             .Include(f => f.DestinationAirport)
             .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(runPrefix))
+            query = query.Where(f => f.FlightId.StartsWith(runPrefix + "-"));
 
         if (!string.IsNullOrWhiteSpace(status))
         {

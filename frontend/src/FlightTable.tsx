@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { FlightView } from "./types";
 import { flightStatus, motion } from "./domain";
 import { formatNumber } from "./formatters";
+import { Airplane01Icon, ArrowRight01Icon, Sorting05Icon, LinkSquare02Icon } from "hugeicons-react";
+
 export function FlightTable({
   flights,
   now,
@@ -27,20 +29,23 @@ export function FlightTable({
   const last = Math.max(0, Math.ceil(ordered.length / 50) - 1),
     current = Math.min(page, last);
   return (
-    <section className="flight-table-section">
-      <div className="section-heading">
-        <h2>
-          Flight board <small>{flights.length}</small>
+    <section className="flight-table-section rounded-xl bg-zinc-950/80 border border-zinc-800/80 shadow-md">
+      <div className="section-heading mb-4 flex items-center justify-between">
+        <h2 className="text-lg font-semibold tracking-tight text-white flex items-center gap-2">
+          <Airplane01Icon size={18} className="text-zinc-400" />
+          Flight board <small className="text-xs px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono font-medium">{flights.length}</small>
         </h2>
-        <label>
-          Sort{" "}
+        <label className="flex items-center gap-2 text-xs text-zinc-400 bg-zinc-900 border border-zinc-800 px-3 py-1.5 rounded-lg shadow-sm">
+          <Sorting05Icon size={14} className="text-zinc-400" />
+          <span>Sort</span>
           <select
+            className="bg-transparent text-white border-0 text-xs focus:ring-0 cursor-pointer"
             value={sort}
             onChange={(e) => setSort(e.target.value as typeof sort)}
           >
-            <option value="flightNumber">Flight number</option>
-            <option value="altitude">Highest altitude</option>
-            <option value="speed">Fastest first</option>
+            <option value="flightNumber" className="bg-zinc-900 text-white">Flight number</option>
+            <option value="altitude" className="bg-zinc-900 text-white">Highest altitude</option>
+            <option value="speed" className="bg-zinc-900 text-white">Fastest first</option>
           </select>
         </label>
       </div>
@@ -69,7 +74,7 @@ export function FlightTable({
               >
                 <td>
                   <button
-                    className="text-button"
+                    className="text-button font-mono font-semibold"
                     onClick={() => onSelect(f.flightId)}
                   >
                     {f.flightNumber}
@@ -77,7 +82,11 @@ export function FlightTable({
                   <small>{f.airlineName}</small>
                 </td>
                 <td>
-                  {f.originAirportIcao} → {f.destinationAirportIcao}
+                  <span className="font-mono flex items-center gap-1.5">
+                    {f.originAirportIcao}
+                    <ArrowRight01Icon size={12} className="text-zinc-500" />
+                    {f.destinationAirportIcao}
+                  </span>
                 </td>
                 <td>
                   <span className="status-chip">{flightStatus(f, now)}</span>
@@ -86,11 +95,15 @@ export function FlightTable({
                   {motion(f)}
                   <small>{f.state?.phase || "—"}</small>
                 </td>
-                <td>{formatNumber(f.state?.altitudeFt, "ft")}</td>
-                <td>{formatNumber(f.state?.groundSpeedKt, "kt")}</td>
+                <td className="font-mono">{formatNumber(f.state?.altitudeFt, "ft")}</td>
+                <td className="font-mono">{formatNumber(f.state?.groundSpeedKt, "kt")}</td>
                 <td>
-                  <a href={`/flights/${encodeURIComponent(f.flightId)}`}>
-                    Open ↗
+                  <a
+                    className="inline-flex items-center gap-1 text-zinc-300 hover:text-white transition-colors text-xs font-medium"
+                    href={`/flights/${encodeURIComponent(f.flightId)}`}
+                  >
+                    Open
+                    <LinkSquare02Icon size={12} className="text-zinc-400" />
                   </a>
                 </td>
               </tr>

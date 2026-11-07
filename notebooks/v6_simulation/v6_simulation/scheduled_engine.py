@@ -9,6 +9,7 @@ import pandas as pd
 
 from .engine import RecursiveFlightState, V5Predictor, _normalise_timestamp, _utc
 from .schemas import FlightInstance
+from .route_capacity import route_conflicts
 from .v5_realtime_adapter import FlightCompleted
 
 
@@ -43,6 +44,9 @@ class ScheduledRealtimeEngine:
         self.tick_number = 0
         self.completed = set()
         self.flights = {flight.flight_id: flight for flight in flights}
+        conflicts = route_conflicts(self.flights.values())
+        if conflicts:
+            raise ValueError("Invalid route capacity: " + conflicts[0])
         self.states: Dict[str, RecursiveFlightState] = {}
 
         for flight_id, flight in self.flights.items():

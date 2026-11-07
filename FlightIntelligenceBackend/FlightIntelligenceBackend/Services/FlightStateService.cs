@@ -7,7 +7,7 @@ namespace FlightIntelligenceBackend.Services;
 
 public interface IFlightStateService
 {
-    Task<PagedResult<FlightStateResponseDto>> GetAllAsync(int page = 1, int pageSize = 50, CancellationToken ct = default);
+    Task<PagedResult<FlightStateResponseDto>> GetAllAsync(int page = 1, int pageSize = 50, CancellationToken ct = default, string? runPrefix = null);
     Task<FlightStateResponseDto?> GetByFlightIdAsync(string flightId, CancellationToken ct = default);
     Task<FlightStateResponseDto> CreateOrUpdateAsync(CreateFlightStateDto dto, CancellationToken ct = default);
     Task<FlightStateResponseDto?> UpdateAsync(string flightId, UpdateFlightStateDto dto, CancellationToken ct = default);
@@ -23,12 +23,14 @@ public class FlightStateService : IFlightStateService
         _db = db;
     }
 
-    public async Task<PagedResult<FlightStateResponseDto>> GetAllAsync(int page = 1, int pageSize = 50, CancellationToken ct = default)
+    public async Task<PagedResult<FlightStateResponseDto>> GetAllAsync(int page = 1, int pageSize = 50, CancellationToken ct = default, string? runPrefix = null)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         var query = _db.FlightStates.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(runPrefix))
+            query = query.Where(state => state.FlightId.StartsWith(runPrefix + "-"));
         var totalCount = await query.CountAsync(ct);
 
         var items = await query

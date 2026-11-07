@@ -3,14 +3,18 @@ from .config import V6Config
 from .scheduler import build_base_week
 from .randomizer import randomize_week
 from .validator import validate_schedule
+from .route_capacity import serialize_schedule
 
 def build_seven_weeks(start_date="2026-09-07", seed=42, config=None):
     config=config or V6Config(seed=seed)
     base=build_base_week(start_date, traffic_multiplier=config.traffic_multiplier)
+    base,base_events=serialize_schedule(base,config.min_turnaround_minutes)
     report1=validate_schedule(base,week=1,config=config)
-    weeks=[base]; reports=[report1]; events=[[]]
+    weeks=[base]; reports=[report1]; events=[base_events]
     for week in range(2,8):
         wf,we=randomize_week(base,week,seed+week*1009,config)
+        wf,capacity_events=serialize_schedule(wf,config.min_turnaround_minutes)
+        we.extend(capacity_events)
         vr=validate_schedule(wf,week=week,config=config)
         weeks.append(wf); reports.append(vr); events.append(we)
     return {"base_week":base,"weeks":weeks,"reports":reports,"events":events}

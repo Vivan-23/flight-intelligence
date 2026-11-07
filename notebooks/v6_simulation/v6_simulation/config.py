@@ -95,13 +95,22 @@ AIRPORTS: Dict[str, Airport] = {
 # Optional destinations for explicitly requested long-distance simulation.
 # Coordinates are airport reference points; these routes are outside the
 # original India-focused training distribution and require model validation.
-for _code, _name, _lat, _lon, _country in [
-    ("OMDB", "Dubai", 25.2532, 55.3657, "AE"),
-    ("WSSS", "Singapore", 1.3502, 103.9940, "SG"),
-    ("EGLL", "London Heathrow", 51.4700, -0.4543, "GB"),
-    ("KJFK", "New York JFK", 40.6413, -73.7781, "US"),
-]:
-    AIRPORTS[_code] = Airport(_code, _name, _lat, _lon, _country, 20)
+INTERNATIONAL_AIRPORT_ROWS = [
+    ("OMDB", "Dubai International", 25.2532, 55.3657, "AE", "Asia/Dubai"),
+    ("WSSS", "Singapore Changi", 1.3502, 103.9940, "SG", "Asia/Singapore"),
+    ("EGLL", "London Heathrow", 51.4700, -0.4543, "GB", "Europe/London"),
+    ("KJFK", "New York JFK", 40.6413, -73.7781, "US", "America/New_York"),
+    ("OTHH", "Doha Hamad", 25.2731, 51.6081, "QA", "Asia/Qatar"),
+    ("OMAA", "Abu Dhabi Zayed", 24.4330, 54.6511, "AE", "Asia/Dubai"),
+    ("VTBS", "Bangkok Suvarnabhumi", 13.6900, 100.7501, "TH", "Asia/Bangkok"),
+    ("VHHH", "Hong Kong International", 22.3080, 113.9185, "HK", "Asia/Hong_Kong"),
+    ("RJTT", "Tokyo Haneda", 35.5494, 139.7798, "JP", "Asia/Tokyo"),
+    ("YSSY", "Sydney Kingsford Smith", -33.9399, 151.1753, "AU", "Australia/Sydney"),
+    ("LFPG", "Paris Charles de Gaulle", 49.0097, 2.5479, "FR", "Europe/Paris"),
+    ("EDDF", "Frankfurt", 50.0379, 8.5622, "DE", "Europe/Berlin"),
+]
+for _code, _name, _lat, _lon, _country, _timezone in INTERNATIONAL_AIRPORT_ROWS:
+    AIRPORTS[_code] = Airport(_code, _name, _lat, _lon, _country, 20, _timezone)
 
 # Directed trunk + regional network. The scheduler uses these as recurring services.
 ROUTE_PAIRS = [
@@ -144,6 +153,12 @@ for _airport in AIRPORT_ROWS:
     if not any(dest == _icao for _, dest in ROUTE_PAIRS):
         _outgoing = next((dest for origin, dest in ROUTE_PAIRS if origin == _icao), None)
         if _outgoing is not None: ROUTE_PAIRS.append((_outgoing, _icao))
+
+# International connections always have one Indian endpoint. Append to keep
+# existing domestic route identifiers stable.
+for _i, (_code, *_rest) in enumerate(INTERNATIONAL_AIRPORT_ROWS):
+    _hub = "VABB" if _i % 2 == 0 else "VIDP"
+    ROUTE_PAIRS.extend([(_hub, _code), (_code, _hub)])
 
 def _haversine(a, b):
     import math

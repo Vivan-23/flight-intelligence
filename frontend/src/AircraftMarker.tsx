@@ -23,7 +23,7 @@ export function AircraftMarker({
   const initial = useRef<[number, number]>([state.latitude, state.longitude]);
   const heading = Number.isFinite(state.trackDeg) ? state.trackDeg : 0;
   const color = selected
-    ? "#fde68a"
+    ? "#facc15"
     : markerColors[
         flight.status.toUpperCase() === "CANCELLED"
           ? "Cancelled"
@@ -32,7 +32,7 @@ export function AircraftMarker({
               )
             ? "Arrived"
             : motion(flight)
-      ] || "#5eead4";
+      ] || "#d4d4d8";
   const icon = useMemo(
     () =>
       divIcon({

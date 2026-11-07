@@ -12,10 +12,11 @@ from typing import Any
 import pika
 import requests
 
-from .config import AIRPORTS
+from .config import AIRPORTS, INTERNATIONAL_AIRPORT_ROWS
 from .engine import RecursiveFlightState, _utc
 from .scheduler import _duration_minutes
 from .schemas import FlightInstance
+from .route_capacity import reserve_departure
 from .config import _haversine
 
 AIRLINES = {"AI", "6E", "UK", "IX", "SG"}
@@ -32,7 +33,7 @@ class ControlAgent:
         self.connection=None; self.channel=None; self.results={}; self.session=requests.Session()
         self._connect()
         # Register international airports so they are selectable in the UI.
-        for code in ("OMDB", "WSSS", "EGLL", "KJFK"): self.publisher._ensure_airport(code)
+        for code, *_ in INTERNATIONAL_AIRPORT_ROWS: self.publisher._ensure_airport(code)
         self.heartbeat()
         self.weekly_events=weekly_events or []
         self.save_weekly_events()
@@ -77,6 +78,7 @@ class ControlAgent:
         airline=str(data.get("airline","")).upper().strip(); number=str(data.get("flightNumber","")).upper().strip()
         minutes=data.get("departureInMinutes")
         if origin not in AIRPORTS or destination not in AIRPORTS or origin==destination: raise RejectedCommand("Choose two different supported airports.")
+        if AIRPORTS[origin].country != "IN" and AIRPORTS[destination].country != "IN": raise RejectedCommand("International flights must start or end in India.")
         if airline not in AIRLINES or not number or len(number)>20 or not number.isalnum(): raise RejectedCommand("Use a supported airline and an alphanumeric flight number (up to 20 characters).")
         if isinstance(minutes,bool) or not isinstance(minutes,int) or not 1<=minutes<=720: raise RejectedCommand("Departure must be 1–720 simulation minutes from now.")
         fid=(self.flight_prefix+"-" if self.flight_prefix else "")+"CTRL-"+uuid.UUID(command_id).hex[:20].upper()
@@ -85,11 +87,12 @@ class ControlAgent:
         departure=_utc(self.engine.now)+timedelta(minutes=minutes)
         arrival=departure+timedelta(minutes=_duration_minutes(distance))
         flight=FlightInstance(flight_id=fid,base_flight_id=fid,week=1,day_of_week=departure.isoweekday(),origin=origin,destination=destination,scheduled_departure=departure,scheduled_arrival=arrival,actual_departure=departure,actual_arrival=arrival,status="SCHEDULED",airline=airline,flight_number=number,aircraft_id="",aircraft_model="GENERIC",distance_km=round(distance,1),route_id="CONTROL",extra_flight=True)
+        flight=reserve_departure(flight,self.engine.flights.values())
         state, v5=self._seed(flight)
         # Prepare seed and V5 state before writing the flight to the backend.
         self.publisher.provision([flight])
         self.engine.flights[fid]=flight; self.engine.states[fid]=state; self.predictor.states[fid]=v5
-        return f"Added {number} ({origin} → {destination}); departure {departure.isoformat()} simulation time."
+        return f"Added {number} ({origin} → {destination}); departure {flight.actual_departure.isoformat()} simulation time (route wait: {flight.delay_minutes} min)."
 
     def _changes(self, command_id, kind, data):
         now=_utc(self.engine.now)
@@ -109,15 +112,24 @@ class ControlAgent:
         if len(affected)>500: raise RejectedCommand("Too many flights affected; use a smaller time window.")
         if kind!="cancel_flight" and (isinstance(minutes,bool) or not isinstance(minutes,int) or not 1<=minutes<=240): raise RejectedCommand("Delay must be 1–240 minutes.")
         prepared=[]; changes=[]
-        for old in affected:
+        affected_ids={f.flight_id for f in affected}
+        booked=[f for f in self.engine.flights.values() if f.flight_id not in affected_ids]
+        route_wait=0
+        for old in sorted(affected,key=lambda f:(f.actual_departure,f.flight_id)):
             if kind=="cancel_flight":
                 updated=replace(old,status="CANCELLED"); state=None; v5=None
             else:
                 if old.delay_minutes+minutes>1440: raise RejectedCommand("A flight would exceed the maximum 24-hour delay.")
                 updated=replace(old,actual_departure=old.actual_departure+timedelta(minutes=minutes),actual_arrival=old.actual_arrival+timedelta(minutes=minutes),delay_minutes=old.delay_minutes+minutes)
+                reserved=reserve_departure(updated,booked)
+                route_wait+=reserved.delay_minutes-updated.delay_minutes
+                updated=reserved
+                if updated.delay_minutes>1440: raise RejectedCommand("No route slot within the 24-hour delay limit; choose a later flight or smaller delay.")
+                booked.append(updated)
                 state,v5=self._seed(updated)
             prepared.append((updated,state,v5))
             changes.append({"flightId":updated.flight_id,"status":updated.status,"departure":updated.actual_departure.isoformat(),"arrival":updated.actual_arrival.isoformat(),"delayMinutes":updated.delay_minutes})
+        if route_wait: description+=f" Additional route/aircraft waiting: {route_wait} minutes across affected flights."
         self._put(f"/api/simulation-control/commands/{command_id}/apply-changes",{"runId":str(self.run_id),"simulationTime":now.isoformat(),"description":description,"changes":changes})
         for flight,state,v5 in prepared:
             self.engine.flights[flight.flight_id]=flight

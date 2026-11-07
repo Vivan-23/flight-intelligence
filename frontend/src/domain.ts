@@ -53,11 +53,11 @@ export function motion(f: FlightView) {
 }
 export const markerColors: Record<string, string> = {
   Scheduled: "#94a3b8",
-  Climbing: "#60a5fa",
-  Level: "#5eead4",
+  Climbing: "#f4f4f5",
+  Level: "#d4d4d8",
   Descending: "#fbbf24",
   Landing: "#fb923c",
-  Arrived: "#a78bfa",
+  Arrived: "#a1a1aa",
   Cancelled: "#f87171",
   Unknown: "#cbd5e1",
   "No position": "#94a3b8",

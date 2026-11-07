@@ -75,6 +75,28 @@ public sealed class SimulationControlController : ControllerBase
         return Ok(new { items=events, totalCount=total, page, pageSize, totalPages=(int)Math.Ceiling((double)total/pageSize) });
     }
 
+    [HttpGet("airport-weather/{icao}")]
+    public async Task<IActionResult> AirportWeather(string icao, CancellationToken ct)
+    {
+        icao=icao.Trim().ToUpperInvariant();
+        if (icao.Length != 4 || !icao.All(char.IsLetter)) return BadRequest();
+        var events=new List<JsonElement>(); var controls=new List<object>();
+        await using var conn=new NpgsqlConnection(_db.Database.GetConnectionString()); await conn.OpenAsync(ct);
+        await using (var cmd=new NpgsqlCommand("SELECT payload::text FROM simulation_weekly_events WHERE run_id=(SELECT run_id FROM simulation_control_worker WHERE singleton=true) AND payload->>'airport'=@airport AND payload->>'type'='WEATHER' ORDER BY event_index",conn))
+        {
+            cmd.Parameters.AddWithValue("airport",icao);
+            await using var reader=await cmd.ExecuteReaderAsync(ct);
+            while(await reader.ReadAsync(ct)) events.Add(JsonSerializer.Deserialize<JsonElement>(reader.GetString(0)));
+        }
+        await using (var cmd=new NpgsqlCommand("SELECT payload::text,result FROM simulation_control_commands WHERE run_id=(SELECT run_id FROM simulation_control_worker WHERE singleton=true) AND kind='airport_weather' AND status='APPLIED' AND upper(payload->>'airport')=@airport ORDER BY created_at DESC LIMIT 10",conn))
+        {
+            cmd.Parameters.AddWithValue("airport",icao);
+            await using var reader=await cmd.ExecuteReaderAsync(ct);
+            while(await reader.ReadAsync(ct)) controls.Add(new { payload=JsonSerializer.Deserialize<JsonElement>(reader.GetString(0)), message=reader.IsDBNull(1)?null:reader.GetString(1) });
+        }
+        return Ok(new { source="simulation", events, controls });
+    }
+
     [HttpDelete("worker/{runId:guid}")]
     public async Task<IActionResult> Disconnect(Guid runId, CancellationToken ct)
     {

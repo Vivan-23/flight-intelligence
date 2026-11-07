@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
+import { api, API_BASE_URL } from "../api";
 import { mergeStates } from "../domain";
 import {
   createFlightStateConnection,
@@ -32,11 +32,18 @@ export function useFlightData(flightId?: string) {
       if (!active || loadingSnapshot) return;
       loadingSnapshot = true;
       try {
+        let runPrefix: string | undefined;
+        if (!flightId) {
+          try {
+            const response = await fetch(`${API_BASE_URL}/api/simulation-control/status`, {signal: AbortSignal.timeout(5000)});
+            if (response.ok) runPrefix = (await response.json()).flightPrefix || undefined;
+          } catch { /* Fall back to the unfiltered snapshot if controls are unavailable. */ }
+        }
         const [roster, snapshot, airportList] = await Promise.all([
-          flightId ? api.flight(flightId).then((f) => [f]) : api.listFlights(),
+          flightId ? api.flight(flightId).then((f) => [f]) : api.listFlights(runPrefix),
           flightId
             ? api.state(flightId).then((s) => (s ? [s] : []))
-            : api.listFlightStates(),
+            : api.listFlightStates(runPrefix),
           api.listAirports(),
         ]);
         if (!active) return;

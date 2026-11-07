@@ -50,7 +50,10 @@ class RabbitMQPublisher:
             })
 
     def publish_state(self, state: Dict[str, Any]) -> None:
-        event_id = str(uuid.uuid4())
+        # A replay of the same flight/timestamp must not produce a second
+        # database write or conflicting historical point.
+        event_id = str(uuid.uuid5(uuid.NAMESPACE_URL,
+            f"flight-state:{state['flightId']}:{state['timestampUtc']}"))
         payload = json.dumps({
             "eventId": event_id,
             "eventType": "flight.state.updated",

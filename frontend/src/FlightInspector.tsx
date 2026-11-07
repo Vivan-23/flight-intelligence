@@ -1,6 +1,7 @@
 import type { Airport, FlightView } from "./types";
 import type { LatLngExpression } from "leaflet";
 import { motion } from "./domain";
+import { JourneyProgress } from "./JourneyProgress";
 const number = (n: number | null | undefined, unit: string) =>
   n == null ? "—" : `${Math.round(n).toLocaleString()} ${unit}`;
 function distance(a: number, b: number, c: number, d: number) {
@@ -63,6 +64,16 @@ export function FlightInspector({
           </small>
         </div>
       </div>
+      <JourneyProgress
+        flightNumber={flight.flightNumber}
+        departure={Date.parse(
+          flight.actualDepartureUtc || flight.scheduledDepartureUtc,
+        )}
+        arrival={Date.parse(
+          flight.actualArrivalUtc || flight.scheduledArrivalUtc,
+        )}
+        now={Date.parse(state.timestampUtc)}
+      />
       <dl>
         <div>
           <dt>Altitude</dt>

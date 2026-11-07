@@ -18,6 +18,19 @@ export function formatDuration(minutes: number) {
   const rounded = Math.max(0, Math.round(minutes));
   return `${Math.floor(rounded / 60)}h ${rounded % 60}m`;
 }
+
+/** Formats flight duration with simulation time alongside actual real-world wall time (at 10x sim speed) */
+export function formatRemainingTime(simMinutes: number) {
+  const roundedSim = Math.max(0, Math.round(simMinutes));
+  const realMinutes = Math.round(roundedSim / 10);
+  const simStr = `${Math.floor(roundedSim / 60)}h ${roundedSim % 60}m`;
+  if (realMinutes < 60) {
+    return `${simStr} (~${realMinutes}m at target 10×)`;
+  }
+  const realH = Math.floor(realMinutes / 60);
+  const realM = realMinutes % 60;
+  return `${simStr} (~${realH}h ${realM}m at target 10×)`;
+}
 export function airportLocation(airport?: Airport) {
   if (!airport) return "";
   const city = airport.city || airport.name;

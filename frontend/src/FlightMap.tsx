@@ -1,13 +1,24 @@
 import {
-  CircleMarker,
+  Marker,
   MapContainer,
-  Polyline,
-  TileLayer,
   Tooltip,
   useMap,
   useMapEvents,
 } from "react-leaflet";
-import { type LatLngExpression } from "leaflet";
+import { divIcon, type LatLngExpression } from "leaflet";
+import { SpeedTrail, type TrailPoint } from "./SpeedTrail";
+
+// Ultra-compact airport beacon dot (small, sleek, radar-style)
+const airportIcon = divIcon({
+  className: "airport-pin-wrapper",
+  html: `
+    <div class="airport-dot" title="Airport">
+      <div class="airport-dot-inner"></div>
+    </div>
+  `,
+  iconSize: [20, 20],
+  iconAnchor: [10, 10],
+});
 import type { Airport, FlightView } from "./types";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useState, useRef, type ReactNode } from "react";
@@ -15,6 +26,8 @@ import { api } from "./api";
 import { AircraftMarker } from "./AircraftMarker";
 import { AirportSchedule } from "./AirportSchedule";
 import { FlightInspector } from "./FlightInspector";
+import { SolarTiles } from "./SolarTiles";
+import { motion as animate } from "framer-motion";
 
 type Props = {
   filtersContent?: ReactNode;
@@ -25,6 +38,7 @@ type Props = {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   fullPage?: boolean;
+  simulationTime?: number;
 };
 
 export default function FlightMap({
@@ -36,19 +50,21 @@ export default function FlightMap({
   selectedId,
   onSelect,
   fullPage = false,
+  simulationTime = 0,
+
 }: Props) {
   const [airportId, setAirportId] = useState<string | null>(null);
   const [sidebarClosed, setSidebarClosed] = useState(false);
-  const [mapOnlyView, setMapOnlyView] = useState(false);
+  const mapOnlyView = false;
   const [search, setSearch] = useState("");
   const [fitRequest, setFitRequest] = useState(0);
+  const [solar,setSolar]=useState<{night:boolean;label:string}|null>(null);
+
   useEffect(() => {
     if (selectedId) setAirportId(null);
   }, [selectedId]);
   const selected = flights.find((flight) => flight.flightId === selectedId);
-  const [trails, setTrails] = useState<
-    Record<string, { timestamp: number; position: LatLngExpression }[]>
-  >({});
+  const [trails, setTrails] = useState<Record<string, TrailPoint[]>>({});
   const [historyError, setHistoryError] = useState(false);
   useEffect(() => {
     if (!selectedId) return;
@@ -62,10 +78,7 @@ export default function FlightMap({
         if (cancelled) return;
         setHistoryError(false);
         setTrails((previous) => {
-          const merged = new Map<
-            number,
-            { timestamp: number; position: LatLngExpression }
-          >();
+          const merged = new Map<number, TrailPoint>();
           for (const point of history) {
             const timestamp = Date.parse(point.timestampUtc);
             if (
@@ -76,6 +89,7 @@ export default function FlightMap({
               merged.set(timestamp, {
                 timestamp,
                 position: [point.latitude, point.longitude],
+                speed: point.groundSpeedKt,
               });
           }
           for (const point of previous[selectedId] || [])
@@ -124,6 +138,7 @@ export default function FlightMap({
           {
             timestamp,
             position: [state.latitude, state.longitude] as LatLngExpression,
+            speed: state.groundSpeedKt,
           },
         ];
       }
@@ -234,44 +249,35 @@ export default function FlightMap({
             setAirportId(null);
           }}
         />
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        <SolarTiles simulationTime={simulationTime} onSolarChange={setSolar} />
         {Object.values(airports)
-          .filter(
-            (airport) =>
-              Number.isFinite(airport.latitude) &&
-              Number.isFinite(airport.longitude),
-          )
-          .map((airport) => (
-            <CircleMarker
-              bubblingMouseEvents={false}
-              eventHandlers={{
-                click: () => {
-                  onSelect(null);
-                  setAirportId(airport.icaoCode);
-                },
-              }}
-              key={airport.icaoCode}
-              center={[airport.latitude, airport.longitude]}
-              radius={4}
-              pathOptions={{
-                color: "#84c8e0",
-                fillColor: "#0e293d",
-                fillOpacity: 1,
-                weight: 1.5,
-              }}
-            >
-              <Tooltip direction="top">
-                {airport.icaoCode} · {airport.city || airport.name}
-              </Tooltip>
-            </CircleMarker>
-          ))}
+            .filter(
+              (airport) =>
+                Number.isFinite(airport.latitude) &&
+                Number.isFinite(airport.longitude),
+            )
+            .map((airport) => (
+              <Marker
+                bubblingMouseEvents={false}
+                eventHandlers={{
+                  click: () => {
+                    onSelect(null);
+                    setAirportId(airport.icaoCode);
+                  },
+                }}
+                key={airport.icaoCode}
+                position={[airport.latitude, airport.longitude]}
+                icon={airportIcon}
+                title={`${airport.name} (${airport.icaoCode})`}
+              >
+                <Tooltip direction="top">
+                  {airport.icaoCode} · {airport.city || airport.name}
+                </Tooltip>
+              </Marker>
+            ))}
         {route.length > 1 && (
-          <Polyline
-            positions={route}
-            pathOptions={{ color: "#75d8ef", weight: 3, opacity: 0.9 }}
+          <SpeedTrail
+            points={selected ? trails[selected.flightId] || [] : []}
           />
         )}
         {flights
@@ -292,18 +298,13 @@ export default function FlightMap({
           ))}
       </MapContainer>
       <div className="map-actions">
-        {fullPage && (
-          <button
-            aria-pressed={mapOnlyView}
-            onClick={() => {
-              setMapOnlyView((value) => !value);
-              onSelect(null);
-              setAirportId(null);
-            }}
-          >
-            {mapOnlyView ? "Show panels" : "Map only"}
-          </button>
-        )}
+        <span className="solar-event" title={solar ? solar.label + " · central India" : "Sun time unavailable"} aria-label={solar ? solar.label + " · central India" : "Sun time unavailable"}>
+          <svg className="solar-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 20h18M5.5 16h13M7 16a5 5 0 0 1 10 0M4 9l1.5 1.5M20 9l-1.5 1.5" />
+            <animate.path initial={false} animate={{ d: solar?.night ? "M12 2v7M9.5 4.5 12 2l2.5 2.5" : "M12 2v7M9.5 6.5 12 9l2.5-2.5" }} transition={{ duration: 0.7, ease: "easeInOut" }}/>
+          </svg>
+          <span>{solar?.label.match(/\d{2}:\d{2} IST/)?.[0] || "—"}</span>
+        </span>
         <button onClick={() => setFitRequest((n) => n + 1)}>
           Fit active flights
         </button>
@@ -327,10 +328,10 @@ export default function FlightMap({
       )}
       <div className="map-key">
         <span>
-          <i style={{ color: "#60a5fa" }}>●</i> Climbing
+          <i style={{ color: "#e4e4e7" }}>●</i> Climbing
         </span>
         <span>
-          <i style={{ color: "#5eead4" }}>●</i> Level
+          <i style={{ color: "#a1a1aa" }}>●</i> Level
         </span>
         <span>
           <i style={{ color: "#fbbf24" }}>●</i> Descending
@@ -339,10 +340,12 @@ export default function FlightMap({
           <i style={{ color: "#fb923c" }}>●</i> Landing
         </span>
         <span>
-          <i className="key-airport" /> Airport
+          <span className="key-airport-dot"></span>
+          Airport
         </span>
         <span>
-          <i className="key-route" /> Recorded covered path
+          <i className="key-speed" /> Recorded speed: yellow 0 → lime 225 →
+          green 450+ kt
         </span>
         <span>Aircraft positions estimated between observations</span>
         {historyError && <span>Could not load saved path; retrying...</span>}
@@ -366,7 +369,9 @@ function MapViewport({
 }) {
   const map = useMap();
   const focused = useRef<string | null>(null);
-  useMapEvents({ click: onClear });
+  useMapEvents({
+    click: onClear,
+  });
   useEffect(() => {
     map.invalidateSize({ pan: false });
   }, [mapOnlyView, map]);

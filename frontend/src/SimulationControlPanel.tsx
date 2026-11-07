@@ -25,6 +25,13 @@ type WeeklyEvent = {
   severity?: number;
   flight_id?: string;
 };
+export function parseAddedFlight(message: string | undefined) {
+  if (!message) return null;
+  const match=message.match(/^Added\s+(\S+)\s+\((\w+)\s*→\s*(\w+)\);\s*departure\s+(\S+)\s+simulation time(?:\s*\(route wait:\s*(\d+)\s*min\))?\.?$/i);
+  if (!match || !Number.isFinite(Date.parse(match[4]))) return null;
+  return {number:match[1],origin:match[2],destination:match[3],departure:match[4],wait:match[5]===undefined?null:Number(match[5])};
+}
+function readableWait(minutes:number) {const hours=Math.floor(minutes/60),rest=minutes%60;return [hours?hours+'h':null,rest?rest+'m':null].filter(Boolean).join(' ')||'0m';}
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(
     `${API_BASE_URL}/api/simulation-control${path}`,
@@ -218,7 +225,7 @@ export function SimulationControlPanel({
           </p>
         </div>
         <button className="secondary-button" onClick={onClose}>
-          ← Dashboard
+          Close
         </button>
       </header>
       <div
@@ -408,7 +415,7 @@ export function SimulationControlPanel({
             </button>
           </form>
         </section>
-        <div className="control-side">
+        <details className="control-side"><summary>Request status &amp; weekly events</summary>
           <section className="control-card">
             <h2>Recent requests</h2>
             <p className="note">
@@ -417,23 +424,29 @@ export function SimulationControlPanel({
             </p>
             <div className="control-list">
               {commands.length ? (
-                commands.map((c) => (
-                  <article key={c.id}>
+                commands.map((c) => {
+                  const added=c.kind==='add_flight' ? parseAddedFlight(c.message) : null;
+                  const airportName=(code:string)=>{const a=controlAirports[code]||airports[code];return (a?.city||a?.name||code)+' ('+code+')'};
+                  return <article key={c.id}>
                     <div>
-                      <strong>{c.kind.replaceAll("_", " ")}</strong>
+                      <strong>{added ? added.number : c.kind.replaceAll("_", " ")}</strong>
                       <span
                         className={`command-status command-status--${c.status.toLowerCase()}`}
                       >
                         {c.status}
                       </span>
                     </div>
-                    <p>{c.message || "Waiting for the simulation worker."}</p>
+                    {added ? <div className="request-details">
+                      <p><strong>{airportName(added.origin)} → {airportName(added.destination)}</strong></p>
+                      <p>Departs <strong>{new Date(added.departure).toLocaleString('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})} UTC</strong> (simulation time)</p>
+                      {added.wait!==null && <p>{added.wait>0 ? 'Route wait: '+readableWait(added.wait)+' — an earlier flight on this route must finish first.' : 'No route wait.'}</p>}
+                    </div> : <p>{c.message || 'Waiting for the simulation worker.'}</p>}
                     <small>
-                      {new Date(c.createdAt).toLocaleString()} ·{" "}
+                      Submitted {new Date(c.createdAt).toLocaleString()} (your time) ·{" "}
                       {c.id.slice(0, 8)}
                     </small>
-                  </article>
-                ))
+                  </article>;
+                })
               ) : (
                 <p className="note">No control requests yet.</p>
               )}
@@ -489,7 +502,7 @@ export function SimulationControlPanel({
               </nav>
             )}
           </section>
-        </div>
+        </details>
       </div>
     </section>
   );

@@ -15,15 +15,16 @@ async function get<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-async function getAllPages<T>(path: string): Promise<T[]> {
-  const first = await get<PagedResult<T>>(`${path}?page=1&pageSize=100`);
+async function getAllPages<T>(path: string, runPrefix?: string): Promise<T[]> {
+  const prefix=runPrefix ? `&runPrefix=${encodeURIComponent(runPrefix)}` : "";
+  const first = await get<PagedResult<T>>(`${path}?page=1&pageSize=100${prefix}`);
   if (first.totalPages <= 1) return first.items;
   const items = [...first.items];
   // Bound concurrent page requests as historical weeks accumulate.
   for (let page = 2; page <= first.totalPages; page += 4) {
     const pages = await Promise.all(
       Array.from({ length: Math.min(4, first.totalPages - page + 1) }, (_, i) =>
-        get<PagedResult<T>>(`${path}?page=${page + i}&pageSize=100`),
+        get<PagedResult<T>>(`${path}?page=${page + i}&pageSize=100${prefix}`),
       ),
     );
     items.push(...pages.flatMap((result) => result.items));
@@ -54,8 +55,8 @@ export const api = {
     get<CoveredPoint[]>(
       `/api/flight-trajectory-points/flight/${encodeURIComponent(id)}/covered-path`,
     ),
-  listFlights: () => getAllPages<Flight>("/api/flights"),
-  listFlightStates: () => getAllPages<FlightState>("/api/flight-states"),
+  listFlights: (runPrefix?: string) => getAllPages<Flight>("/api/flights", runPrefix),
+  listFlightStates: (runPrefix?: string) => getAllPages<FlightState>("/api/flight-states", runPrefix),
   listAirports: () => getAllPages<Airport>("/api/airports"),
 };
 export { API_BASE_URL };

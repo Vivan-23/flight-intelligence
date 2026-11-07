@@ -21,11 +21,12 @@ public class FlightStatesController : ControllerBase
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<FlightStateResponseDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResult<FlightStateResponseDto>>> GetAll(
+        [FromQuery] string? runPrefix = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         CancellationToken ct = default)
     {
-        var result = await _flightStateService.GetAllAsync(page, pageSize, ct);
+        var result = await _flightStateService.GetAllAsync(page, pageSize, ct, runPrefix);
         return Ok(result);
     }
 

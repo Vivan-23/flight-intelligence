@@ -52,7 +52,7 @@ export function FlightDetailPage({ flightId }: { flightId: string }) {
   return (
     <main className="app-shell detail-page">
       <a className="open-map" href="/">
-        ← Live operations
+        ← Back to map
       </a>
       <header className="topbar">
         <div>
@@ -115,6 +115,7 @@ export function FlightDetailPage({ flightId }: { flightId: string }) {
           <div className="detail-layout">
             <div>
               <FlightMap
+                simulationTime={state ? Date.parse(state.timestampUtc) : 0}
                 liveConnected={status === "connected"}
                 flights={state ? [view] : []}
                 scheduleFlights={[view]}
@@ -202,11 +203,6 @@ export function FlightDetailPage({ flightId }: { flightId: string }) {
               />
             </div>
           </section>
-          <p className="quality-note">
-            60-second forecast unavailable: the simulator publishes one
-            next-state observation, not a forecast horizon. The map shows
-            recorded covered positions only.
-          </p>
         </>
       )}
     </main>

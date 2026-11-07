@@ -4,6 +4,7 @@ import math
 
 from .config import AIRPORTS, ROUTES
 from .schemas import FlightInstance
+from .route_capacity import serialize_schedule
 
 AIRLINES = [
     ("AI","Air India","A320"),
@@ -26,17 +27,17 @@ def _assign_aircraft(flights):
     # Deterministic greedy tail assignment with turnaround constraints.
     tails=[]
     last_end={}
-    for f in sorted(flights, key=lambda x:x.scheduled_departure):
+    for f in sorted(flights, key=lambda x:x.actual_departure):
         chosen=None
         for tail in tails:
-            if last_end[tail] <= f.scheduled_departure - timedelta(minutes=45):
+            if last_end[tail] <= f.actual_departure - timedelta(minutes=45):
                 chosen=tail
                 break
         if chosen is None:
             chosen=f"VT-V6-{len(tails)+1:03d}"
             tails.append(chosen)
         f.aircraft_id=chosen
-        last_end[chosen]=f.scheduled_arrival
+        last_end[chosen]=f.actual_arrival
     return flights
 
 def build_base_week(start_date="2026-09-07", traffic_multiplier=1) -> List[FlightInstance]:
@@ -48,7 +49,7 @@ def build_base_week(start_date="2026-09-07", traffic_multiplier=1) -> List[Fligh
     for day in range(7):
         day_start=start+timedelta(days=day)
         for ri,route in enumerate(ROUTES):
-            freq=route.min_daily * traffic_multiplier
+            freq=(route.min_daily * traffic_multiplier if AIRPORTS[route.origin].country == AIRPORTS[route.destination].country == "IN" else 1)
             for occurrence in range(freq):
                 wave=WAVES[(ri+day+occurrence)%len(WAVES)]
                 dep=day_start.replace(hour=wave[0],minute=wave[1],second=0,microsecond=0)
@@ -68,4 +69,5 @@ def build_base_week(start_date="2026-09-07", traffic_multiplier=1) -> List[Fligh
                     route_id=route.route_id
                 ))
                 seq+=1
+    flights,_=serialize_schedule(flights)
     return _assign_aircraft(flights)
