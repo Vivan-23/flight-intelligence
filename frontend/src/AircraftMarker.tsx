@@ -3,18 +3,29 @@ import { Marker, Tooltip } from "react-leaflet";
 import { divIcon, type Marker as LeafletMarker } from "leaflet";
 import type { FlightView } from "./types";
 import { markerColors, motion } from "./domain";
-/** Animate only between received observations; never extrapolate predictions. */
+import {
+  estimatedSeconds,
+  expectedInterval,
+  MAX_WALL_SECONDS,
+  projectPosition,
+} from "./motionDisplay";
+/** Smooth the display with a bounded estimate; authoritative points stay unchanged. */
 export function AircraftMarker({
   flight,
   selected,
   onSelect,
+  live = true,
 }: {
   flight: FlightView;
   selected: boolean;
   onSelect: (id: string) => void;
+  live?: boolean;
 }) {
   const state = flight.state!;
   const ref = useRef<LeafletMarker>(null);
+  const arrivals = useRef<number[]>([]);
+  const previousArrival = useRef<number | null>(null);
+  const previousTimestamp = useRef<string | null>(null);
   const initial = useRef<[number, number]>([state.latitude, state.longitude]);
   const heading = Number.isFinite(state.trackDeg) ? state.trackDeg : 0;
   const color = selected
@@ -41,25 +52,54 @@ export function AircraftMarker({
   useEffect(() => {
     const marker = ref.current;
     if (!marker) return;
-    const from = marker.getLatLng();
-    const target: [number, number] = [state.latitude, state.longitude];
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      marker.setLatLng(target);
+    const now = performance.now();
+    const original = marker.getLatLng();
+    const anchor = { lat: state.latitude, lng: state.longitude };
+    if (previousTimestamp.current !== state.timestampUtc) {
+      if (previousArrival.current !== null)
+        arrivals.current = [
+          ...arrivals.current,
+          (now - previousArrival.current) / 1000,
+        ].slice(-8);
+      previousArrival.current = now;
+      previousTimestamp.current = state.timestampUtc;
+    }
+    if (
+      !live ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      marker.setLatLng([anchor.lat, anchor.lng]);
       return;
     }
-    const start = performance.now();
+    const arrival = previousArrival.current ?? now;
+    const cadence = expectedInterval(arrivals.current);
     let frame = 0;
-    const animate = (now: number) => {
-      const t = Math.min(1, (now - start) / 350);
+    const animate = (clock: number) => {
+      const elapsed = Math.max(0, (clock - arrival) / 1000);
+      const estimate = projectPosition(
+        anchor,
+        state.groundSpeedKt,
+        state.trackDeg,
+        estimatedSeconds(elapsed, cadence),
+      );
+      // Ease corrections from the position currently displayed, without jumping.
+      const correction = Math.max(0, 1 - (clock - now) / 2500);
       marker.setLatLng([
-        from.lat + (target[0] - from.lat) * t,
-        from.lng + (target[1] - from.lng) * t,
+        estimate.lat + (original.lat - anchor.lat) * correction,
+        estimate.lng + (original.lng - anchor.lng) * correction,
       ]);
-      if (t < 1) frame = requestAnimationFrame(animate);
+      if (elapsed < MAX_WALL_SECONDS) frame = requestAnimationFrame(animate);
     };
     frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
-  }, [state.latitude, state.longitude]);
+  }, [
+    state.latitude,
+    state.longitude,
+    state.timestampUtc,
+    state.groundSpeedKt,
+    state.trackDeg,
+    live,
+  ]);
   return (
     <Marker
       ref={ref}

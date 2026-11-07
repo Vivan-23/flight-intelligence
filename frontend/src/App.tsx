@@ -80,6 +80,7 @@ function Dashboard() {
     return (
       <main className="map-page">
         <FlightMap
+          liveConnected={status === "connected"}
           scheduleFlights={views}
           flights={mapFlights}
           airports={airports}
@@ -199,6 +200,7 @@ function Dashboard() {
           covered path. Positions are simulated.
         </p>
         <FlightMap
+          liveConnected={status === "connected"}
           scheduleFlights={views}
           flights={mapFlights}
           airports={airports}

@@ -144,7 +144,7 @@ export function FlightInspector({
         Full flight details & charts ↗
       </a>
       <footer>
-        Position ·{" "}
+        Last recorded position ·{" "}
         {new Date(state.timestampUtc).toLocaleTimeString("en-GB", {
           timeZone: "UTC",
         })}{" "}

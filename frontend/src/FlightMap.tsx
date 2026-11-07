@@ -19,6 +19,7 @@ import { FlightInspector } from "./FlightInspector";
 type Props = {
   filtersContent?: ReactNode;
   historicalAt?: number;
+  liveConnected?: boolean;
   scheduleFlights: FlightView[];
   flights: FlightView[];
   airports: Record<string, Airport>;
@@ -30,6 +31,7 @@ type Props = {
 export default function FlightMap({
   filtersContent,
   historicalAt,
+  liveConnected = true,
   scheduleFlights,
   flights,
   airports,
@@ -290,6 +292,7 @@ export default function FlightMap({
             <AircraftMarker
               key={f.flightId}
               flight={f}
+              live={historicalAt == null && liveConnected}
               selected={selectedId === f.flightId}
               onSelect={onSelect}
             />
@@ -348,6 +351,9 @@ export default function FlightMap({
         <span>
           <i className="key-route" /> Recorded covered path
         </span>
+        {historicalAt == null && (
+          <span>Aircraft positions smoothed between updates</span>
+        )}
         {historyError && <span>Could not load saved path; retrying...</span>}
       </div>
     </div>

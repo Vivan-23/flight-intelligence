@@ -115,6 +115,7 @@ export function FlightDetailPage({ flightId }: { flightId: string }) {
           <div className="detail-layout">
             <div>
               <FlightMap
+                liveConnected={status === "connected"}
                 flights={state ? [view] : []}
                 scheduleFlights={[view]}
                 airports={airports}
