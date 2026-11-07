@@ -61,8 +61,7 @@ export function HistoricalPage({
     if (time == null || !Number.isFinite(time)) return;
     let active = true;
     setWaiting(true);
-    // Never leave a previous timestamp visible while another snapshot loads.
-    setStates([]);
+    // Retain only observations valid for the selected 20-second window while loading.
     api
       .historySnapshot(new Date(time).toISOString())
       .then((result) => {
@@ -89,10 +88,12 @@ export function HistoricalPage({
   const views = useMemo<FlightView[]>(() => {
     const byId = new Map(flights.map((f) => [f.flightId, f]));
     return states.flatMap((state) => {
+      const observed = Date.parse(state.timestampUtc);
+      if (time == null || observed > time || observed < time - 20000) return [];
       const flight = byId.get(state.flightId);
       return flight ? [{ ...flight, state }] : [];
     });
-  }, [flights, states]);
+  }, [flights, states, time]);
   const chooseTime = (value: number) => {
     if (
       !Number.isFinite(value) ||
