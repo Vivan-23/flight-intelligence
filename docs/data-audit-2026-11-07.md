@@ -29,3 +29,7 @@ History is stored transactionally with RabbitMQ inbox acknowledgement, deduplica
 This audit covers the 30-airport V6 catalogue, route references, coordinate consistency and stored position bounds. It is not an audit of every training row or proof of model accuracy. Historical phase conflicts are preserved. Schedule-based arrival still differs from physical model completion. Stale observations (over 60 simulated seconds behind the latest state) are excluded from the active list. A completely stalled stream still requires connection/clock monitoring.
 
 Extra-flight provisioning also referenced a nonexistent base flight. Extra flights now submit a null parent reference; a regression test covers this case.
+
+## Correction: model guidance labels
+
+The earlier altitude warning was overly simplistic. V5's `get_flight_phase` uses destination distance to select a guidance region; its terminal-region target-altitude profile includes 24,000–34,000 ft. A terminal label above 18,000 ft therefore does not by itself prove a conflict. The UI now displays vertical motion from vertical rate separately and identifies the model output as a distance-based guidance region. This clarification does not validate the model's trajectories or arrival behavior. Historical stored model labels are unchanged.

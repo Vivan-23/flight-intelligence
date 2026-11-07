@@ -1,4 +1,5 @@
 import type { Airport, FlightView } from "./types";
+import { motion } from "./domain";
 import {
   formatNumber,
   formatDate,
@@ -46,7 +47,7 @@ export function FlightCard({
             {flight.airlineName} · {flight.flightId}
           </p>
         </div>
-        <span className="phase">{state.phase}</span>
+        <span className="phase">{motion(flight)}</span>
       </div>
       <div className="route">
         <div>

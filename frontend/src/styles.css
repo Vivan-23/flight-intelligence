@@ -1156,3 +1156,10 @@ td a,
   flex: 1;
   min-height: 160px;
 }
+
+.guidance-note {
+  color: #9ab5c5;
+  font-size: 11px;
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
