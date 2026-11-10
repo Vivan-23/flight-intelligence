@@ -21,13 +21,28 @@ npm ci
 npm run dev
 ```
 
+### Resume the saved simulation instead of starting fresh
+
+For a new clone, first restore the checked-in database plus V6 checkpoint
+snapshot, then start the stack. The restore script deliberately refuses to
+overwrite an existing database.
+
+```powershell
+python scripts/restore_ml_data.py
+.\scripts\restore_runtime_snapshot.ps1
+docker compose up -d --build
+cd frontend
+npm ci
+npm run dev
+```
+
 Dashboard: http://localhost:5173/ · Map: http://localhost:5173/#map · API/Swagger: http://localhost:8080/swagger/index.html
 
 The simulator loads its shared models before publishing; check `docker compose logs -f simulation`. Current Compose configuration starts a reproducible randomized week-2 scenario across 45 Indian airports at 10 simulated seconds per tick. The worker writes a checkpoint to its Docker volume and resumes the saved simulation world after a worker restart. A fresh clone without that volume starts a new run from the configured simulation date.
 
 ## Database
 
-A PostgreSQL custom-format snapshot of the current development database is provided as `database/snapshot.dump`. It contains the database schema and current simulated records, including historical runs, queue inbox entries and trajectories. To restore it, use a **new, empty database** with PostgreSQL 16 and `pg_restore --no-owner --no-acl -d <empty_database> database/snapshot.dump`. Do not restore into an existing database unless you have independently backed it up and intend to replace or merge its contents. For a fresh empty installation without the snapshot, the .NET API creates its schema using `EnsureCreated` and the worker provisions simulation reference data. No EF migrations are currently supplied.
+A PostgreSQL custom-format snapshot of the current development database is provided as `database/snapshot.dump`. It contains the database schema and simulated records, including historical runs, queue inbox entries and trajectories. The last durable V6 checkpoint is in `runtime-snapshot/checkpoint.pkl`. For a fresh local installation, use `scripts/restore_runtime_snapshot.ps1`; it restores both pieces in the correct order and refuses to overwrite existing data. For a fresh empty installation without the snapshot, the .NET API creates its schema using `EnsureCreated` and the worker provisions simulation reference data. No EF migrations are currently supplied.
 
 ## Validation and limitations
 
