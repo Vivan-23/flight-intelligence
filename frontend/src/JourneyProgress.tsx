@@ -49,7 +49,7 @@ export function JourneyProgress({
             : now < departure
               ? "Departs in " + formatRemainingTime((departure - now) / 60000)
               : now >= arrival
-                ? "Planned arrival time reached"
+                ? "Delayed " + formatRemainingTime((now - arrival) / 60000)
                 : formatRemainingTime((arrival - now) / 60000) + " remaining"}
         </span>
       </div>

@@ -1,4 +1,4 @@
-import type { FlightState, FlightView } from "./types";
+import type { Airport, FlightState, FlightView } from "./types";
 export function validState(s: FlightState) {
   return (
     Boolean(s.flightId) &&
@@ -34,9 +34,9 @@ export function flightStatus(f: FlightView, now: number) {
   const departure = Date.parse(f.actualDepartureUtc || f.scheduledDepartureUtc);
   const arrival = Date.parse(f.actualArrivalUtc || f.scheduledArrivalUtc);
   if (!now || now < departure) return "Scheduled";
-  if (now >= arrival) return "Arrival time passed";
   if (!f.state || now - Date.parse(f.state.timestampUtc) > 60000)
-    return "No recent position";
+    return now >= arrival ? "Arrival time passed" : "No recent position";
+  if (now >= arrival) return "Delayed";
   return "Active";
 }
 export function motion(f: FlightView) {
@@ -57,17 +57,46 @@ export const markerColors: Record<string, string> = {
   Level: "#d4d4d8",
   Descending: "#fbbf24",
   Landing: "#fb923c",
+  Delayed: "#f97316",
   Arrived: "#a1a1aa",
   Cancelled: "#f87171",
   Unknown: "#cbd5e1",
   "No position": "#94a3b8",
 };
+export type AirportGroup = 'domestic' | 'international' | 'north' | 'south' | 'east' | 'west';
+const AIRPORT_REGIONS: Record<string, Exclude<AirportGroup, 'domestic' | 'international'>> = {
+ VIDP:'north',VIJP:'north',VILK:'north',VIST:'north',VISM:'north',VIBY:'north',VIAR:'north',VISR:'north',VEBN:'north',VIAL:'north',
+ VOBL:'south',VOHS:'south',VOMM:'south',VOTV:'south',VOML:'south',VOCI:'south',VOCL:'south',VOTR:'south',VABM:'south',VOBZ:'south',VOPC:'south',VOPB:'south',
+ VECC:'east',VEBS:'east',VEPT:'east',VEGT:'east',VEGY:'east',VEDH:'east',VEPU:'east',VARP:'east',VABI:'east',VEAP:'east',VERC:'east',VEDO:'east',VEJH:'east',VEBD:'east',VEIM:'east',VEAT:'east',
+ VABB:'west',VAAH:'west',VOGO:'west',VAPO:'west',VABO:'west',VAID:'west',VAAU:'west',
+};
+export function airportCountryGroup(airport?: Airport): 'domestic' | 'international' | null {
+ const country = airport?.country?.trim().toUpperCase();
+ if (!country) return null;
+ return country === 'IN' || country === 'INDIA' ? 'domestic' : 'international';
+}
+export function matchesAirportGroups(code:string, groups:AirportGroup[], chosen:string[], airports:Record<string, Airport>):boolean {
+ if (!groups.length) return true;
+ const country = airportCountryGroup(airports[code]);
+ return groups.some(group => {
+   if (group === 'domestic' || group === 'international') {
+     if (country !== group) return false;
+     const chosenInGroup = chosen.filter(id => airportCountryGroup(airports[id]) === group);
+     return !chosenInGroup.length || chosenInGroup.includes(code);
+   }
+   return country === 'domestic' && AIRPORT_REGIONS[code] === group;
+ });
+}
 export type Filters = {
   search: string;
   airline: string;
   origin: string;
   destination: string;
   phase: string;
+  originGroups: AirportGroup[];
+  destinationGroups: AirportGroup[];
+  originAirports: string[];
+  destinationAirports: string[];
   status: string;
 };
 export const emptyFilters: Filters = {
@@ -76,10 +105,12 @@ export const emptyFilters: Filters = {
   origin: "",
   destination: "",
   phase: "",
+  originGroups: [], destinationGroups: [], originAirports: [], destinationAirports: [],
   status: "Active",
 };
-export function matchesFilters(f: FlightView, filters: Filters, now: number) {
+export function matchesFilters(f: FlightView, filters: Filters, now: number, airports: Record<string, Airport> = {}) {
   const search = filters.search.trim().toLowerCase();
+  const status = flightStatus(f, now);
   return (
     (!search ||
       [
@@ -96,7 +127,11 @@ export function matchesFilters(f: FlightView, filters: Filters, now: number) {
     (!filters.origin || f.originAirportIcao === filters.origin) &&
     (!filters.destination ||
       f.destinationAirportIcao === filters.destination) &&
-    (!filters.phase || f.state?.phase === filters.phase) &&
-    (!filters.status || flightStatus(f, now) === filters.status)
+    matchesAirportGroups(f.originAirportIcao, filters.originGroups, filters.originAirports, airports) &&
+    matchesAirportGroups(f.destinationAirportIcao, filters.destinationGroups, filters.destinationAirports, airports) &&
+    // The default live view deliberately includes a late aircraft: it is
+    // still airborne and must never disappear merely because it is delayed.
+    (!filters.status || status === filters.status ||
+      (filters.status === "Active" && status === "Delayed"))
   );
 }

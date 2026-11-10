@@ -22,14 +22,17 @@ from .config import _haversine
 AIRLINES = {"AI", "6E", "UK", "IX", "SG"}
 WEATHER = {"THUNDERSTORM", "HEAVY_RAIN", "FOG", "HIGH_WIND"}
 
+class RecoveryBlocked(RuntimeError):
+    pass
+
 class RejectedCommand(ValueError):
     pass
 
 class ControlAgent:
-    def __init__(self, url, backend_url, engine, predictor, publisher, state_type, seed_builder, weekly_events=None, flight_prefix=""):
+    def __init__(self, url, backend_url, engine, predictor, publisher, state_type, seed_builder, weekly_events=None, flight_prefix="", run_id=None, checkpoint_callback=None):
         self.url=url; self.backend=backend_url.rstrip("/"); self.engine=engine
         self.predictor=predictor; self.publisher=publisher; self.state_type=state_type; self.seed_builder=seed_builder; self.flight_prefix=flight_prefix
-        self.run_id=uuid.uuid4(); self.queue=f"simulation.commands.{self.run_id.hex}"
+        self.run_id=uuid.UUID(str(run_id)) if run_id else uuid.uuid4(); self.checkpoint_callback=checkpoint_callback; self.queue=f"simulation.commands.{self.run_id.hex}"
         self.connection=None; self.channel=None; self.results={}; self.session=requests.Session()
         self._connect()
         # Register international airports so they are selectable in the UI.
@@ -136,6 +139,25 @@ class ControlAgent:
             if state is not None: self.engine.states[flight.flight_id]=state; self.predictor.states[flight.flight_id]=v5
         return description
 
+    def _recover_applied_changes(self, command_id):
+        response=self.session.get(self.backend+f"/api/simulation-control/commands/{command_id}/applied/{self.run_id}",timeout=10)
+        if response.status_code==409: return False
+        response.raise_for_status()
+        prepared=[]
+        for item in response.json()["changes"]:
+            old=self.engine.flights.get(item["flightId"])
+            if old is None: raise RecoveryBlocked("Applied command references a flight absent from the simulation")
+            updated=replace(old,status=item["status"],actual_departure=_utc(item["departure"]),actual_arrival=_utc(item["arrival"]),delay_minutes=item["delayMinutes"])
+            if updated==old: continue
+            if _utc(old.actual_departure)<=_utc(self.engine.now) or _utc(updated.actual_departure)<=_utc(self.engine.now):
+                raise RecoveryBlocked("Cannot safely reseed a flight that may already have departed")
+            state,v5=(None,None) if updated.status=="CANCELLED" else self._seed(updated)
+            prepared.append((updated,state,v5))
+        for flight,state,v5 in prepared:
+            self.engine.flights[flight.flight_id]=flight
+            if state is not None:self.engine.states[flight.flight_id]=state;self.predictor.states[flight.flight_id]=v5
+        return True
+
     def poll(self):
         if self.connection is None or self.connection.is_closed: self._connect()
         for _ in range(5):
@@ -149,7 +171,24 @@ class ControlAgent:
                 else:
                     claim=self.session.put(self.backend+f"/api/simulation-control/commands/{cid}/claim/{self.run_id}",timeout=10)
                     if claim.status_code == 409:
-                        self.channel.basic_reject(method.delivery_tag,requeue=False);continue
+                        kind=command["kind"]; data=command.get("payload")
+                        recovered=self._recover_applied_changes(cid)
+                        if recovered and kind=="add_flight":
+                            # The unique command-derived ID makes provisioning idempotent.
+                            fid=(self.flight_prefix+"-" if self.flight_prefix else "")+"CTRL-"+uuid.UUID(cid).hex[:20].upper()
+                            if fid not in self.engine.flights:
+                                db=self.session.get(self.backend+f"/api/flights/{fid}",timeout=10)
+                                if db.status_code!=200: raise RecoveryBlocked("Applied added flight is missing from database")
+                                self._new_flight(cid,data)
+                                saved=db.json(); flight=self.engine.flights[fid]
+                                if _utc(saved["actualDepartureUtc"])!=_utc(flight.actual_departure) or _utc(saved["actualArrivalUtc"])!=_utc(flight.actual_arrival):
+                                    raise RecoveryBlocked("Recovered added flight does not match database")
+                            recovered=True
+                        if recovered:
+                            if self.checkpoint_callback:self.checkpoint_callback()
+                            self.channel.basic_ack(method.delivery_tag)
+                        else:self.channel.basic_reject(method.delivery_tag,requeue=False)
+                        continue
                     claim.raise_for_status()
                     kind=command["kind"]; data=command.get("payload")
                     if not isinstance(data,dict): raise RejectedCommand("Command payload must be an object.")
@@ -159,7 +198,11 @@ class ControlAgent:
                     status="APPLIED";self.results[cid]=(status,message,completed_in_db)
                 if not completed_in_db:
                     self._put(f"/api/simulation-control/commands/{cid}/result",{"runId":str(self.run_id),"status":status,"message":message})
+                if self.checkpoint_callback:self.checkpoint_callback()
                 self.channel.basic_ack(method.delivery_tag)
+            except RecoveryBlocked:
+                self.channel.basic_nack(method.delivery_tag,requeue=True)
+                raise
             except RejectedCommand as exc:
                 try:
                     self._put(f"/api/simulation-control/commands/{cid}/result",{"runId":str(self.run_id),"status":"REJECTED","message":str(exc)})
@@ -171,7 +214,8 @@ class ControlAgent:
                 self.channel.basic_reject(method.delivery_tag,requeue=False)
             except Exception as exc:
                 print(f"Simulation command deferred: {type(exc).__name__}: {exc}",flush=True)
-                self.channel.basic_nack(method.delivery_tag,requeue=True);break
+                self.channel.basic_nack(method.delivery_tag,requeue=True)
+                raise RecoveryBlocked("Control command could not be committed safely") from exc
 
     def close(self):
         self._stop_heartbeat.set()

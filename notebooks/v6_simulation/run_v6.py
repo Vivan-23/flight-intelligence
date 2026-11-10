@@ -198,19 +198,76 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
             flight.flight_id, seed, destination[0], destination[1]
         )
 
-    predictor = V5RealtimePredictor(v5_states, update, step_seconds=10)
+    # TabPFN takes seconds per checkpoint.  If every flight asks for it on the
+    # same tick, the shared 10-second world clock stalls.  Give each flight an
+    # inexpensive HGB control cache first, then distribute genuine TabPFN
+    # refreshes across the long checkpoint interval.  GRU and HGB still run at
+    # every 10-second simulation step.
+    tabpfn_interval = max(1, int(args.tabpfn_interval))
+    # The notebook's shared control helper reads this module-global value.
+    # Updating it here is required for realtime_update_flight(), which accepts
+    # an interval argument but delegates the checkpoint decision to that helper.
+    v5_namespace["TABPFN_INFERENCE_INTERVAL"] = tabpfn_interval
+    v5_namespace["REALTIME_TABPFN_INTERVAL"] = tabpfn_interval
+    feature_builder = v5_namespace.get("build_current_tabular_features")
+    hgb_models = v5_namespace.get("hgb_models")
+    control_targets = v5_namespace.get("CONTROL_TARGETS")
+    if not feature_builder or not hgb_models or not control_targets:
+        raise RuntimeError("V5 control specialists were not loaded from the notebook.")
+    warmup_ticks = min(30, max(1, tabpfn_interval - 1))
+    state_count = max(1, len(v5_states))
+    def stagger_tabpfn_refreshes():
+        for index, state in enumerate(v5_states.values()):
+            if state.tabpfn_cache["prediction"] is None:
+                features = feature_builder(
+                    state.window[-1], state.destination_lat, state.destination_lon
+                )
+                state.tabpfn_cache["prediction"] = {
+                    target: float(hgb_models[target].predict(features)[0])
+                    for target in control_targets
+                }
+            first_refresh = warmup_ticks + int(
+                index * (tabpfn_interval - warmup_ticks) / state_count
+            )
+            state.tabpfn_cache["last_step"] = (
+                state.step + first_refresh - tabpfn_interval
+            )
+
+    stagger_tabpfn_refreshes()
+
+    predictor = V5RealtimePredictor(
+        v5_states,
+        update,
+        step_seconds=10,
+        tabpfn_interval=tabpfn_interval,
+    )
     start_time = min(f.actual_departure for f in active)
     engine = ScheduledRealtimeEngine(
         active, histories, predictor, start_time=start_time - timedelta(seconds=10),
         simulation_step_seconds=10,
     )
 
+    resumed = getattr(args, "_resume_checkpoint", None)
+    checkpoint_path = getattr(args, "_checkpoint_path", None)
+    checkpoint_signature = getattr(args, "_checkpoint_signature", None)
+    if resumed:
+        from v6_simulation.checkpoint import restore
+        restore(engine, predictor, resumed)
+        stagger_tabpfn_refreshes()
+        print(f"Restored simulation tick {engine.tick_number} at {engine.now.isoformat()}", flush=True)
     publisher = None
     if args.backend_url:
         publisher = BackendPublisher(args.backend_url)
         print(f"Waiting for backend: {args.backend_url}")
         publisher.wait_until_ready()
-        publisher.provision(catalogue if catalogue is not None else active)
+        if not resumed:
+            publisher.provision(catalogue if catalogue is not None else active)
+        else:
+            result = publisher.trim_observations_after(engine.now)
+            print(
+                f"Removed {result['pointsRemoved']} stale observations beyond "
+                f"the recovery checkpoint.", flush=True
+            )
         print(f"Provisioned V6 flight catalogue in the backend.")
 
     queue_publisher = None
@@ -221,13 +278,34 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
         print("RabbitMQ flight-state publisher is ready.")
 
     control = None
+    pending_snapshot = resumed.get("pending_snapshot") if resumed else None
+    def save_checkpoint():
+        if checkpoint_path:
+            from v6_simulation.checkpoint import capture, save_atomic
+            save_atomic(checkpoint_path, capture(engine, predictor, prefix=args.run_prefix,
+                signature=checkpoint_signature, run_id=str(control.run_id) if control else None,
+                pending_snapshot=pending_snapshot))
     if queue_publisher is not None:
-        from v6_simulation.control_agent import ControlAgent
-        control = ControlAgent(args.rabbitmq_url, args.backend_url, engine, predictor, publisher, state_type, make_v5_seed, weekly_events, args.run_prefix)
+        from v6_simulation.control_agent import ControlAgent, RecoveryBlocked
+        control = ControlAgent(args.rabbitmq_url, args.backend_url, engine, predictor, publisher, state_type, make_v5_seed, weekly_events, args.run_prefix, run_id=resumed.get("run_id") if resumed else None, checkpoint_callback=save_checkpoint if checkpoint_path else None)
         print(f"Simulation controls ready for run {control.run_id}", flush=True)
 
+    if checkpoint_path and queue_publisher is None:
+        raise RuntimeError("Checkpoint recovery requires the durable RabbitMQ publisher")
+    if resumed and pending_snapshot:
+        queue_publisher.publish_snapshot(pending_snapshot)
+        print("Replayed the last saved tick safely", flush=True)
+    if checkpoint_path:
+        save_checkpoint()
+    checkpoint_every = max(
+        1, int(os.environ.get("FLIGHT_CHECKPOINT_INTERVAL_TICKS", "60"))
+    )
     print("\nV6 SCHEDULED REALTIME RUN")
-    print("Wall tick: 1 second | Simulation tick: 10 seconds")
+    print(
+        "Wall tick: 1 second | Simulation tick: 10 seconds | "
+        f"TabPFN refresh interval: {tabpfn_interval} ticks (staggered)",
+        flush=True,
+    )
     print("Press Ctrl+C to stop a continuous run.")
     ticks = 0
     try:
@@ -235,8 +313,16 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
             started = time.perf_counter()
             if control is not None:
                 try: control.poll()
+                except RecoveryBlocked: raise
                 except Exception as exc: print(f"Simulation controls temporarily unavailable: {exc}", flush=True)
             snapshot = engine.step()
+            pending_snapshot = snapshot
+            # A checkpoint includes every scheduled flight and its V5 window.
+            # Serialising thousands of future flights on every 10-second tick
+            # stalls the live clock. Save every ten simulated minutes instead;
+            # control actions still call save_checkpoint immediately.
+            if checkpoint_path and (ticks + 1) % checkpoint_every == 0:
+                save_checkpoint()
             if queue_publisher is not None:
                 queue_publisher.publish_snapshot(snapshot)
             elif publisher is not None:
@@ -244,16 +330,15 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
                 # when RabbitMQ is intentionally not configured.
                 publisher.publish_snapshot(snapshot)
             ticks += 1
-            print(
-                f"tick={snapshot['tick']} | {snapshot['timestamp']} | "
-                f"active={snapshot['flight_count']}"
-            )
-            for item in snapshot["flights"]:
-                state = item["state"]
+            # At current traffic, printing every observation creates more than
+            # one hundred Docker log writes per tick and starves the clock.
+            # Keep a compact periodic health record instead.
+            if ticks == 1 or ticks % 30 == 0:
                 print(
-                    f"  {item['flight_id']} | {state['phase']} | "
-                    f"{state['altitude_ft']:.0f} ft | "
-                    f"{state['ground_speed_kt']:.0f} kt"
+                    f"tick={snapshot['tick']} | {snapshot['timestamp']} | "
+                    f"active={snapshot['flight_count']} | "
+                    f"work={time.perf_counter() - started:.3f}s",
+                    flush=True,
                 )
             remaining = args.wall_tick_seconds - (time.perf_counter() - started)
             if remaining > 0:
@@ -295,6 +380,22 @@ def run(args):
     if week_index < 0 or week_index >= len(sim["weeks"]):
         raise ValueError("--week must be between 1 and 7")
 
+    checkpoint_path = os.environ.get("FLIGHT_CHECKPOINT_PATH") if args.realtime_ticks is not None else None
+    signature = {"version": 1, "week": args.week, "start_date": args.start_date,
+                 "seed": args.seed, "traffic_multiplier": args.traffic_multiplier,
+                 "flights": args.flights, "notebook": args.v5_notebook,
+                 "tabpfn_interval": args.tabpfn_interval}
+    resumed = None
+    if checkpoint_path and os.environ.get("FLIGHT_CHECKPOINT_REQUIRED") == "1" and not Path(checkpoint_path).exists():
+        raise RuntimeError("Required recovery checkpoint is missing; refusing to start a fresh run")
+    if checkpoint_path and Path(checkpoint_path).exists():
+        from v6_simulation.checkpoint import load
+        resumed=load(checkpoint_path,signature)
+        if not resumed.get("run_id"): raise RuntimeError("Checkpoint has no control run ID")
+        args.run_prefix=resumed["prefix"]
+    args._checkpoint_path=checkpoint_path
+    args._checkpoint_signature=signature
+    args._resume_checkpoint=resumed
     flights = sim["weeks"][week_index]
     if args.run_prefix.upper() == "AUTO":
         import uuid
@@ -315,6 +416,8 @@ def run(args):
         for event in weekly_events:
             if event.get("flight_id"):
                 event["flight_id"] = f"{args.run_prefix}-{event['flight_id']}"
+    if resumed:
+        flights=resumed["flights"]
     report = sim["reports"][week_index]
 
     print("\n" + "=" * 72)
@@ -324,9 +427,9 @@ def run(args):
     print(f"V6 flights            : {len(flights)}")
     print(f"Cancelled             : {report.stats['cancelled']}")
 
-    active = [f for f in flights if f.status != "CANCELLED"]
+    active = list(flights) if resumed else [f for f in flights if f.status != "CANCELLED"]
 
-    if args.flights is not None:
+    if args.flights is not None and not resumed:
         # The catalog is grouped by route, so taking its first N rows can
         # select departures hours apart.  A realtime dashboard needs a
         # genuine departure wave: preserve each flight's schedule, but choose

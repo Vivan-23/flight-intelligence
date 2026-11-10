@@ -50,10 +50,12 @@ services:
       RABBITMQ_URL: amqp://flightintelligence:${RABBITMQ_PASSWORD:-flightintelligence_dev}@rabbitmq:5672/%2F
       TABPFN_TOKEN: ${TABPFN_TOKEN:?Set TABPFN_TOKEN in the project .env file.}
       CUDA_VISIBLE_DEVICES: "0"
+      FLIGHT_CHECKPOINT_PATH: /app/state/checkpoint.pkl
+      FLIGHT_CHECKPOINT_REQUIRED: ${FLIGHT_CHECKPOINT_REQUIRED:-0}
     build:
       context: .
       dockerfile: notebooks/v6_simulation/Dockerfile
-    command: ["--week", "2", "--start-date", "2026-12-07", "--traffic-multiplier", "4", "--run-prefix", "AUTO", "--realtime-ticks", "0"]
+    command: ["--week", "2", "--start-date", "2026-12-07", "--traffic-multiplier", "4", "--run-prefix", "AUTO", "--tabpfn-interval", "1200", "--realtime-ticks", "0"]
     depends_on:
       api:
         condition: service_started
@@ -62,10 +64,14 @@ services:
     volumes:
       - ./data:/app/data:ro
       - ./models:/app/models:ro
+      - simulation_state:/app/state
       # Development: use the current V6 worker code without rebuilding the
       # multi-gigabyte CUDA image after every Python-only change.
       - ./notebooks/v6_simulation:/app/notebooks/v6_simulation:ro
+    # Resume from the durable checkpoint after a crash. A normal compose stop
+    # remains stopped, so this cannot create an intentional restart loop.
     restart: on-failure
 
 volumes:
   postgres_data:
+  simulation_state:

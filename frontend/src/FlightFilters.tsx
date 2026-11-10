@@ -60,6 +60,7 @@ export function FlightFilters({
       )}
       {select("status", "Status", [
         "Active",
+        "Delayed",
         "Scheduled",
         "No recent position",
         "Arrival time passed",

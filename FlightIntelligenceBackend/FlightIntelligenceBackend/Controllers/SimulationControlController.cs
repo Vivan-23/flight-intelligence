@@ -168,6 +168,26 @@ public sealed class SimulationControlController : ControllerBase
         return await cmd.ExecuteNonQueryAsync(ct)==1 ? NoContent() : Conflict(new { message="Command is resolved or its simulation lease has expired." });
     }
 
+    // An APPLIED command can be redelivered if the worker failed after the
+    // transaction committed but before it updated its in-memory schedule.
+    [HttpGet("commands/{id:guid}/applied/{runId:guid}")]
+    public async Task<IActionResult> AppliedCommand(Guid id, Guid runId, CancellationToken ct)
+    {
+        await using var conn=new NpgsqlConnection(_db.Database.GetConnectionString()); await conn.OpenAsync(ct);
+        await using (var check=new NpgsqlCommand("SELECT kind FROM simulation_control_commands WHERE id=@id AND run_id=@run AND status='APPLIED' AND EXISTS (SELECT 1 FROM simulation_control_worker WHERE singleton=true AND run_id=@run AND heartbeat_at>now()-interval '3 minutes')",conn))
+        {
+            check.Parameters.AddWithValue("id",id);check.Parameters.AddWithValue("run",runId);
+            var kind=await check.ExecuteScalarAsync(ct);
+            if(kind is not string name || name is not ("delay_flight" or "cancel_flight" or "airport_weather" or "add_flight")) return Conflict();
+        }
+        var changes=new List<FlightChange>();
+        await using var cmd=new NpgsqlCommand("SELECT f.flight_id,f.status,f.actual_departure_utc,f.actual_arrival_utc,f.delay_minutes FROM flights f WHERE EXISTS (SELECT 1 FROM flight_events e WHERE e.flight_id=f.flight_id AND e.metadata_json->>'commandId'=@id)",conn);
+        cmd.Parameters.AddWithValue("id",id.ToString());
+        await using var reader=await cmd.ExecuteReaderAsync(ct);
+        while(await reader.ReadAsync(ct)) changes.Add(new FlightChange(reader.GetString(0),reader.GetString(1),reader.GetFieldValue<DateTime>(2),reader.GetFieldValue<DateTime>(3),reader.GetInt32(4)));
+        return Ok(new {changes});
+    }
+
     public sealed record FlightChange(string FlightId, string Status, DateTimeOffset Departure, DateTimeOffset Arrival, int DelayMinutes);
     public sealed record ApplyChanges(Guid RunId, DateTimeOffset SimulationTime, string Description, List<FlightChange> Changes);
 

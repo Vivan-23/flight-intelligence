@@ -23,7 +23,7 @@ npm run dev
 
 Dashboard: http://localhost:5173/ · Map: http://localhost:5173/#map · API/Swagger: http://localhost:8080/swagger/index.html
 
-The simulator loads its shared models before publishing; check `docker compose logs -f simulation`. Current Compose configuration starts a reproducible randomized week-2 scenario across 45 Indian airports at 10 simulated seconds per tick. A simulation restart creates a new run ID and starts again from the configured simulation date; previous runs remain in the database and active commands are not automatically replayed.
+The simulator loads its shared models before publishing; check `docker compose logs -f simulation`. Current Compose configuration starts a reproducible randomized week-2 scenario across 45 Indian airports at 10 simulated seconds per tick. The worker writes a checkpoint to its Docker volume and resumes the saved simulation world after a worker restart. A fresh clone without that volume starts a new run from the configured simulation date.
 
 ## Database
 
@@ -51,7 +51,7 @@ Live aircraft icons interpolate between observed points and may use a bounded di
 
 The control API is unauthenticated and intended for local development; Compose binds the API and RabbitMQ management ports to localhost. Add authentication and deployment-grade access controls before exposing the service to a network.
 
-### Experimental simulation recovery
+### Simulation recovery
 
-The checkpoint module and replay identifier tests are experimental building blocks. The worker does not yet save or restore checkpoints; restarting it starts a new run. Do not rely on this module for recovery until the integration and crash tests are complete.
+The worker periodically saves a checkpoint in the `simulation_state` Docker volume and restores it after a normal worker restart. This preserves the generated schedule, current V5 realtime states, simulation clock and command state for the local Docker installation. The volume is intentionally not committed to Git; a clean clone can reproduce the application and its ML data, but not the transient live simulation moment unless you also restore `database/snapshot.dump` and the Docker volume.
 

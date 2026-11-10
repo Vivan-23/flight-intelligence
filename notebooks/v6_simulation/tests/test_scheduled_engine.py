@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import timedelta
 import unittest
 
@@ -68,6 +69,26 @@ class TestScheduledRealtimeEngine(unittest.TestCase):
         )
         self.assertEqual(engine.step()["flight_count"], 0)
         self.assertEqual(engine.step()["flight_count"], 1)
+
+    def test_keeps_a_late_flight_airborne_until_v5_confirms_landing(self):
+        """A timetable must not make an aircraft disappear mid-flight."""
+        original = build_base_week("2026-09-07")[0]
+        flight = replace(
+            original,
+            actual_arrival=original.actual_departure + timedelta(seconds=20),
+        )
+        seed = make_v5_seed(flight, seed=42)
+        engine = ScheduledRealtimeEngine(
+            [flight], {flight.flight_id: seed}, fixed_predictor,
+            start_time=flight.actual_departure,
+        )
+
+        engine.step()  # 10 seconds: still on timetable.
+        late_snapshot = engine.step()  # 20 seconds: timetable reached.
+
+        self.assertEqual(late_snapshot["flight_count"], 1)
+        self.assertEqual(late_snapshot["flights"][0]["status"], "DELAYED")
+        self.assertNotIn(flight.flight_id, engine.completed)
 
     def test_preserves_identity_between_recursive_v5_steps(self):
         flight = build_base_week("2026-09-07")[0]

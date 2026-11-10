@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Airport, FlightView } from "./types";
 import { API_BASE_URL } from "./api";
+import {airportWeather} from './airportWeather';
 type Weather = {
   events: { name?: string; day?: number; severity?: number }[];
   controls: { payload: { weather?: string }; message?: string }[];
@@ -22,11 +23,13 @@ export function AirportSchedule({
   airports,
   flights,
   onClose,
+  simulationTime,
 }: {
   airport: Airport;
   airports: Record<string, Airport>;
   flights: FlightView[];
   onClose: () => void;
+  simulationTime?: number;
 }) {
   const [weather, setWeather] = useState<Weather | null>(null);
   const [weatherError, setWeatherError] = useState(false);
@@ -69,6 +72,7 @@ export function AirportSchedule({
     0,
     ...flights.map((f) => Date.parse(f.state?.timestampUtc || "") || 0),
   );
+  const conditions=airportWeather(airport,simulationTime || latest);
   const [day, setDay] = useState(
     latest ? new Date(latest).toISOString().slice(0, 10) : "",
   );
@@ -129,7 +133,22 @@ export function AirportSchedule({
         aria-label="Simulated airport weather"
       >
         <h3>Simulated weather</h3>
-        <p className="note">Scenario events, not live weather measurements.</p>
+        <p className="note">Generated for simulation time · not live measurements.</p>
+        {conditions ? <>
+          <div style={{display:'flex',alignItems:'center',gap:14,margin:'12px 0'}}>
+            <span aria-hidden="true" style={{fontSize:36}}>{conditions.icon}</span>
+            <div><strong style={{fontSize:28}}>{conditions.temperature}°C</strong><div>{conditions.condition}</div></div>
+          </div>
+          <dl className="airport-facts">
+            <div><dt>Wind</dt><dd>{conditions.wind} kt · {conditions.direction}°</dd></div>
+            <div><dt>Gusts</dt><dd>{conditions.gust} kt</dd></div>
+            <div><dt>Visibility</dt><dd>{conditions.visibility} km</dd></div>
+            <div><dt>Humidity</dt><dd>{conditions.humidity}%</dd></div>
+            <div><dt>Cloud cover</dt><dd>{conditions.cloud}%</dd></div>
+            <div><dt>Pressure</dt><dd>{conditions.pressure} hPa</dd></div>
+          </dl>
+          <p className="note">As of {new Date(conditions.timestamp).toLocaleString('en-GB',{timeZone:airport.timeZone||'UTC'})} · {airport.timeZone||'UTC'}</p>
+        </> : <p role="status">Waiting for the simulation clock to generate conditions.</p>}
         {weatherError ? (
           <p role="status">Weather events unavailable. Retrying…</p>
         ) : !weather ? (
@@ -137,7 +156,7 @@ export function AirportSchedule({
         ) : (
           <>
             {!weather.events.length && !weather.controls.length && (
-              <p>No weather events recorded for this airport in this run.</p>
+              <p className="note">No scenario weather events recorded.</p>
             )}
             {!!weather.events.length && (
               <>
@@ -167,10 +186,7 @@ export function AirportSchedule({
                 </ul>
               </>
             )}
-            <p className="note">
-              Temperature, wind and visibility readings are not supplied by this
-              simulation.
-            </p>
+            <p className="note">Scenario actions above affect flight scheduling. Generated conditions are illustrative and do not change flight predictions.</p>
           </>
         )}
       </section>

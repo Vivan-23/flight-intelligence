@@ -39,6 +39,7 @@ type Props = {
   onSelect: (id: string | null) => void;
   fullPage?: boolean;
   simulationTime?: number;
+  historyTime?: number;
 };
 
 export default function FlightMap({
@@ -51,6 +52,7 @@ export default function FlightMap({
   onSelect,
   fullPage = false,
   simulationTime = 0,
+  historyTime,
 
 }: Props) {
   const [airportId, setAirportId] = useState<string | null>(null);
@@ -145,8 +147,9 @@ export default function FlightMap({
       return next;
     });
   }, [flights]);
+  const selectedTrail = selected ? (trails[selected.flightId] || []).filter(point => !historyTime || point.timestamp <= historyTime) : [];
   const route = selected
-    ? (trails[selected.flightId] || []).map((point) => point.position)
+    ? selectedTrail.map((point) => point.position)
     : [];
   const visibleFlights = flights.filter((f) =>
     [
@@ -182,7 +185,7 @@ export default function FlightMap({
           <div className="sidebar-title">
             <span className="eyebrow">FLIGHT INTELLIGENCE</span>
             <h2>
-              Live airspace <small>{flights.length}</small>
+              {historyTime ? 'Historical airspace' : 'Live airspace'} <small>{flights.length}</small>
             </h2>
           </div>
           {filtersContent}
@@ -277,7 +280,7 @@ export default function FlightMap({
             ))}
         {route.length > 1 && (
           <SpeedTrail
-            points={selected ? trails[selected.flightId] || [] : []}
+            points={selectedTrail}
           />
         )}
         {flights
@@ -289,9 +292,9 @@ export default function FlightMap({
           )
           .map((f) => (
             <AircraftMarker
-              key={f.flightId}
+              key={`${f.flightId}:${historyTime ?? 'live'}`}
               flight={f}
-              live={liveConnected}
+              live={liveConnected && !historyTime}
               selected={selectedId === f.flightId}
               onSelect={onSelect}
             />
@@ -315,6 +318,7 @@ export default function FlightMap({
           airport={airports[airportId]}
           airports={airports}
           flights={scheduleFlights}
+          simulationTime={simulationTime}
           onClose={() => setAirportId(null)}
         />
       )}
@@ -323,7 +327,7 @@ export default function FlightMap({
           flight={selected}
           airports={airports}
           points={route.length}
-          firstPoint={(trails[selected.flightId] || [])[0]?.position}
+          firstPoint={selectedTrail[0]?.position}
         />
       )}
       <div className="map-key">

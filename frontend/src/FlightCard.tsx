@@ -91,7 +91,11 @@ export function FlightCard({
             : "Schedule unavailable"}
         </span>
         <span>
-          {valid ? `${formatRemainingTime((arrival - now) / 60000)} remaining` : "—"}
+          {valid
+            ? now >= arrival
+              ? `Delayed ${formatRemainingTime((now - arrival) / 60000)}`
+              : `${formatRemainingTime((arrival - now) / 60000)} remaining`
+            : "—"}
         </span>
       </div>
       <dl>

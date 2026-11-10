@@ -22,8 +22,10 @@ class ScheduledRealtimeEngine:
 
     Initial V5 seed rows are emitted at their own timestamps.  Once a seed
     window is exhausted, the supplied V5 predictor is called once for every
-    subsequent 10-second simulation tick.  A flight is never predicted before
-    its actual departure or after its actual arrival.
+    subsequent 10-second simulation tick. A planned arrival is an estimate,
+    not a licence to remove an aircraft from the world: after departure, a
+    flight remains in the simulation until V5 confirms that it reached its
+    destination.
     """
 
     def __init__(
@@ -76,8 +78,7 @@ class ScheduledRealtimeEngine:
             if flight.status == "CANCELLED" or flight_id in self.completed:
                 continue
             departure = _utc(flight.actual_departure)
-            arrival = _utc(flight.actual_arrival)
-            if not departure <= self.now < arrival:
+            if self.now < departure:
                 continue
 
             state = self.states[flight_id]
@@ -107,7 +108,14 @@ class ScheduledRealtimeEngine:
 
             observations.append({
                 "flight_id": flight_id,
-                "status": "AIRBORNE",
+                # Preserve the live position while the model is still flying
+                # beyond its timetable.  Consumers can surface this as a
+                # delay without treating the aircraft as landed.
+                "status": (
+                    "DELAYED"
+                    if self.now >= _utc(flight.actual_arrival)
+                    else "AIRBORNE"
+                ),
                 "timestamp": point["timestamp"],
                 "state": point,
             })

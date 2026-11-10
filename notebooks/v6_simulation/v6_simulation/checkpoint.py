@@ -9,6 +9,9 @@ from __future__ import annotations
 import os
 import pickle
 import tempfile
+import random
+import numpy as np
+import torch
 from pathlib import Path
 
 VERSION = 1
@@ -35,7 +38,10 @@ def capture(engine, predictor, *, prefix, signature, run_id=None, pending_snapsh
             "flights": list(engine.flights.values()),
             "completed": set(engine.completed), "states": states,
             "run_id": run_id, "pending_snapshot": pending_snapshot,
-            "pending_command": pending_command}
+            "pending_command": pending_command,
+            "rng": {"python": random.getstate(), "numpy": np.random.get_state(),
+                    "torch": torch.get_rng_state(),
+                    "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None}}
 
 
 def save_atomic(path, snapshot):
@@ -56,7 +62,14 @@ def save_atomic(path, snapshot):
 def load(path, signature):
     with open(path, "rb") as f:
         snapshot = pickle.load(f)
-    if snapshot.get("version") != VERSION or snapshot.get("signature") != signature:
+    saved_signature = snapshot.get("signature")
+    # A TabPFN refresh cadence changes performance only. It does not alter the
+    # flight schedule, model weights, or simulated world time, so resume is safe.
+    compatible_signature = dict(saved_signature or {})
+    requested_signature = dict(signature or {})
+    compatible_signature.pop("tabpfn_interval", None)
+    requested_signature.pop("tabpfn_interval", None)
+    if snapshot.get("version") != VERSION or compatible_signature != requested_signature:
         raise ValueError("Checkpoint does not match this simulation configuration")
     if not snapshot.get("prefix") or not snapshot.get("states"):
         raise ValueError("Checkpoint is incomplete")
@@ -76,3 +89,12 @@ def restore(engine, predictor, snapshot):
     engine.now = snapshot["now"]
     engine.tick_number = snapshot["tick"]
     engine.completed = set(snapshot["completed"])
+    rng=snapshot.get("rng")
+    if rng:
+        random.setstate(rng["python"])
+        np.random.set_state(rng["numpy"])
+        torch.set_rng_state(rng["torch"])
+        if rng["cuda"] is not None:
+            if not torch.cuda.is_available() or len(rng["cuda"]) != torch.cuda.device_count():
+                raise ValueError("Checkpoint CUDA device configuration does not match")
+            torch.cuda.set_rng_state_all(rng["cuda"])

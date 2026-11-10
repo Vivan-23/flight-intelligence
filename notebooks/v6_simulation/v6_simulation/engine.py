@@ -182,14 +182,6 @@ class RecursiveFlightState:
         )
 
         df = df.sort_values("timestamp_utc")
-        print(
-            f"[RECURSIVE] {self.flight.flight_id} | "
-            f"history_now={self.now.isoformat()} | "
-            f"target={target_time.isoformat()} | "
-            f"prediction_start={df['timestamp_utc'].iloc[0].isoformat()} | "
-            f"prediction_end={df['timestamp_utc'].iloc[-1].isoformat()} | "
-            f"points={len(df)}"
-        )
         target = pd.Timestamp(target_time)
 
         # Find the two V5 points surrounding the requested timestamp.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from typing import Any, Callable, Dict, Mapping
 
 import pandas as pd
@@ -26,12 +27,17 @@ class V5RealtimePredictor:
         update: Callable[..., Any],
         *,
         step_seconds: int = 10,
+        tabpfn_interval: int = 75,
     ) -> None:
         if step_seconds <= 0:
             raise ValueError("step_seconds must be > 0")
         self.states = dict(states)
         self.update = update
         self.step_seconds = step_seconds
+        self.tabpfn_interval = max(1, int(tabpfn_interval))
+        self._supports_tabpfn_interval = (
+            "tabpfn_interval" in inspect.signature(update).parameters
+        )
 
     def __call__(self, history: pd.DataFrame, _destination_lat: float, _destination_lon: float) -> pd.DataFrame:
         if "trajectory_id" not in history.columns:
@@ -41,7 +47,10 @@ class V5RealtimePredictor:
         if state is None:
             raise KeyError(f"No loaded V5 realtime state for {flight_id}")
 
-        output, _timing = self.update(state, step_seconds=self.step_seconds)
+        kwargs = {"step_seconds": self.step_seconds}
+        if self._supports_tabpfn_interval:
+            kwargs["tabpfn_interval"] = self.tabpfn_interval
+        output, _timing = self.update(state, **kwargs)
         if getattr(state, "reached", False):
             raise FlightCompleted(flight_id)
         if output is None:
