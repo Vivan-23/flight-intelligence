@@ -1,72 +1,153 @@
-# Flight Intelligence — v1
+# Flight Intelligence
 
-A simulated flight tracking application: V5/V6 Python flight simulator, RabbitMQ, .NET API, PostgreSQL, SignalR and React/Leaflet frontend. All flight positions are simulated.
+Flight Intelligence is a full-stack, simulated air-traffic operations platform. It turns a scheduled flight network into a live operational view: aircraft move across an interactive map, flight and airport details update in real time, and users can introduce controlled disruptions such as delays, cancellations, weather events, and additional flights.
 
-## Prerequisites
+It is designed as a systems project rather than a flight-data product. Every aircraft position, schedule and weather condition is simulated; no real-time flight-tracking feed is used.
 
-- Docker Desktop with Compose and NVIDIA GPU support, NVIDIA driver and sufficient VRAM; the simulation image includes CUDA PyTorch.
-- Node.js and npm for the frontend.
-- A TabPFN token and access to the required model weights.
-- **ML dataset:** The three required parquet files are included as split ZIP parts in `data/ml-dataset/` (approximately 1 GB). The included checkpoint is `models/trajectory_gru_best.pt`. The generator itself also depends on separately sourced reference data; see `docs/SYNTHETIC_TRAJECTORIES.md`.
+## What you can explore
 
-## Run
+- A live, India-first flight map with domestic and India-connected international routes
+- Aircraft telemetry including position, altitude, speed, heading, vertical rate and flight phase
+- Flight routes, covered trails, journey progress, delays, and flight-detail views
+- Airport panels with schedules and simulated weather information
+- Search and filters for airline, route, airport region, status and model phase
+- Simulation controls to add a flight, delay or cancel a flight, or apply an airport weather event
+- Command status tracking and historical playback of saved flight states
 
-Copy `.env.example` to `.env` and set your own token and database/broker passwords. From the repository directory, restore the checksummed dataset (the script refuses to overwrite existing files):
+## How it works
 
-```powershell
-python scripts/restore_ml_data.py
-docker compose up -d --build
-cd frontend
-npm ci
-npm run dev
+```text
+V6 schedule + V5 ML flight simulation
+                 |
+                 v
+          Python simulation worker
+                 |
+                 v
+             RabbitMQ events
+                 |
+                 v
+       .NET API + PostgreSQL database
+                 |
+                 v
+      SignalR live updates + REST endpoints
+                 |
+                 v
+       React / TypeScript / Leaflet map UI
 ```
 
-### Resume the saved simulation instead of starting fresh
+The Python worker builds a scheduled aviation world and advances it by 10 simulated seconds per simulation tick. It uses the existing V5 realtime trajectory model to generate the next state of each active aircraft. Flight-state messages are published through RabbitMQ; the .NET backend persists them in PostgreSQL and broadcasts updates through SignalR to the frontend.
 
-For a new clone, first restore the checked-in database plus V6 checkpoint
-snapshot, then start the stack. The restore script deliberately refuses to
-overwrite an existing database.
+The map is therefore a view of the same data pipeline used by the backend, not a frontend-only animation.
+
+## Tech stack
+
+| Area | Technology |
+| --- | --- |
+| Simulation and ML | Python, PyTorch, GRU, HistGradientBoosting, TabPFN |
+| Messaging | RabbitMQ |
+| Backend | ASP.NET Core, C#, REST, SignalR |
+| Data | PostgreSQL |
+| Frontend | React, TypeScript, Vite, Leaflet |
+| Runtime | Docker Compose, CUDA-enabled worker |
+
+## Quick start
+
+### Prerequisites
+
+- Docker Desktop with Docker Compose
+- NVIDIA GPU support and compatible drivers for the simulation worker
+- Node.js and npm for the frontend
+- A TabPFN token in a local `.env` file
+
+Clone the repository and create your local environment file:
+
+```powershell
+git clone https://github.com/Vivan-23/flight-intelligence.git
+cd flight-intelligence
+Copy-Item .env.example .env
+```
+
+Set `TABPFN_TOKEN` in `.env`. Do not commit this file.
+
+### Start with the included saved simulation
+
+The repository includes an ML dataset archive, a PostgreSQL snapshot and a matching simulation checkpoint. This lets a fresh clone start from the saved simulated world rather than an empty database.
 
 ```powershell
 python scripts/restore_ml_data.py
 .\scripts\restore_runtime_snapshot.ps1
 docker compose up -d --build
+
 cd frontend
 npm ci
 npm run dev
 ```
 
-Dashboard: http://localhost:5173/ · Map: http://localhost:5173/#map · API/Swagger: http://localhost:8080/swagger/index.html
+Open:
 
-The simulator loads its shared models before publishing; check `docker compose logs -f simulation`. Current Compose configuration starts a reproducible randomized week-2 scenario across 45 Indian airports at 10 simulated seconds per tick. The worker writes a checkpoint to its Docker volume and resumes the saved simulation world after a worker restart. A fresh clone without that volume starts a new run from the configured simulation date.
+- Frontend: `http://localhost:5173`
+- API documentation: `http://localhost:8080/swagger/index.html`
+- RabbitMQ management: `http://localhost:15672`
 
-## Database
+The simulation worker loads its models before it begins publishing. Follow its startup progress with:
 
-A PostgreSQL custom-format snapshot of the current development database is provided as `database/snapshot.dump`. It contains the database schema and simulated records, including historical runs, queue inbox entries and trajectories. The last durable V6 checkpoint is in `runtime-snapshot/checkpoint.pkl`. For a fresh local installation, use `scripts/restore_runtime_snapshot.ps1`; it restores both pieces in the correct order and refuses to overwrite existing data. For a fresh empty installation without the snapshot, the .NET API creates its schema using `EnsureCreated` and the worker provisions simulation reference data. No EF migrations are currently supplied.
+```powershell
+docker compose logs -f simulation
+```
 
-## Validation and limitations
+### Start with a clean simulation
 
-Frontend: `cd frontend; npm ci; npm test; npm run build`. Simulation tests: `python -m unittest discover -s notebooks/v6_simulation/tests` in an environment with the worker dependencies.
+If you do not want to restore the supplied database and checkpoint, restore the ML data and start the services normally:
 
-The worker is sequential. The system has not been demonstrated to sustain a 50-flight update rate. It publishes next-state observations, not a future forecast horizon. Some historic simulated trajectories and model phase labels have known issues; see `docs/data-audit-2026-11-07.md`. Retention, scalable ingestion, model validation and restart/run isolation remain future work.
+```powershell
+python scripts/restore_ml_data.py
+docker compose up -d --build
+```
 
-## Branches
+The API creates its schema and the worker provisions the simulated flight catalogue.
 
-`v1` is the baseline snapshot; continue development on `main` and create a future `v2` when ready. Never commit secrets or local raw datasets.
+## Simulation behaviour
 
-## Simulation controls
+- The simulation uses a shared world clock with a 10-second simulated step.
+- Flights do not disappear merely because their planned arrival time passes: they remain visible and are marked delayed until the trajectory model confirms arrival.
+- The worker saves a durable checkpoint to its Docker volume so normal worker restarts can resume the scheduled world.
+- Airport weather events are operational scheduling rules; they delay eligible departures rather than directly modifying an aircraft already in flight.
+- International routes are intentionally limited to flights connected to India.
 
-Open `http://localhost:5173/#control` while the control-enabled worker is running. You can add a scheduled flight (including experimental international routes), delay or cancel an individual flight before departure, or apply a weather-related delay to upcoming departures at an airport. The panel displays queued, processing, applied, rejected, and abandoned requests, plus paginated generated weekly events. Commands are processed at simulation tick boundaries and can wait while model inference runs. The worker creates a new V5 seed for each custom or rescheduled flight. Applied operational changes and generated weekly events are recorded in PostgreSQL.
+## Project structure
 
-Weather is an explicit schedule rule: it delays upcoming departures in the selected window. It does not directly change an airborne trajectory and the V5 model is not trained to interpret weather. International paths and seed dynamics are experimental and require validation.
+```text
+FlightIntelligenceBackend/   ASP.NET Core API, SignalR hub and RabbitMQ consumer
+frontend/                    React map application and UI tests
+notebooks/v6_simulation/     V6 scheduling world, V5 adapter and simulation worker
+models/                      Trained model checkpoint and normalization artifacts
+data/ml-dataset/             Checksummed split archive of required ML data
+database/                    PostgreSQL snapshot used for recovery
+runtime-snapshot/            Saved V6 simulation checkpoint
+scripts/                     Dataset and runtime restoration tools
+```
 
-The default schedule uses `--week 2 --traffic-multiplier 4`, which yields approximately 51 airborne flights averaged over operating hours in the baseline, with peaks around 86. Real tick throughput is not guaranteed at this load. Events are generated for the selected seven-day scenario at startup; the worker does not automatically roll into another week. Restarting the worker creates a new run rather than resuming the previous one. Pending commands from a replaced run are marked abandoned and applied controls are not replayed. Saved observations and event records remain in PostgreSQL.
+## Validation
 
-Live aircraft icons interpolate between observed points and may use a bounded display-only estimate for up to 30 real seconds without an update. The estimate does not become an ML prediction or a saved trajectory point. PostgreSQL data grows over time; no retention policy or automatic backup has been configured.
+```powershell
+# Frontend
+cd frontend
+npm test
+npm run build
 
-The control API is unauthenticated and intended for local development; Compose binds the API and RabbitMQ management ports to localhost. Add authentication and deployment-grade access controls before exposing the service to a network.
+# .NET backend
+dotnet build FlightIntelligenceBackend/FlightIntelligenceBackend/FlightIntelligenceBackend.csproj
 
-### Simulation recovery
+# Simulation tests (inside an environment with worker dependencies)
+python -m unittest discover -s notebooks/v6_simulation/tests
+```
 
-The worker periodically saves a checkpoint in the `simulation_state` Docker volume and restores it after a normal worker restart. This preserves the generated schedule, current V5 realtime states, simulation clock and command state for the local Docker installation. The volume is intentionally not committed to Git; a clean clone can reproduce the application and its ML data, but not the transient live simulation moment unless you also restore `database/snapshot.dump` and the Docker volume.
+## Notes for reviewers
 
+- This is a local-development project. The control API is intentionally unauthenticated and service ports are bound to localhost; authentication and deployment hardening are required before any public deployment.
+- The system is built to demonstrate an end-to-end ML, messaging, backend, database and realtime frontend pipeline. It is not a production flight-tracking service.
+- The included database and checkpoint are simulation artifacts. They contain no API keys; credentials remain local in `.env`.
+
+## Versioning
+
+`v1` is the preserved baseline. Ongoing work continues on `main`; a future stable milestone can be published as `v2`.
