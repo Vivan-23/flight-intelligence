@@ -61,7 +61,7 @@ class ScheduledRealtimeEngine:
                 step_seconds=simulation_step_seconds,
             )
             expected_first = _utc(flight.actual_departure)
-            if _utc(state.history.iloc[0]["timestamp_utc"]) != expected_first:
+            if state.seed_start != expected_first:
                 raise ValueError(
                     f"{flight_id}: seed must begin at actual_departure so its "
                     "observations agree with the V6 schedule"
@@ -74,6 +74,11 @@ class ScheduledRealtimeEngine:
         self.now += timedelta(seconds=self.simulation_step_seconds)
         observations: List[Dict[str, Any]] = []
         arrivals: List[Dict[str, Any]] = []
+        # Flights past their seed are predicted together when the predictor
+        # supports it (one batched model call per tick instead of one per flight).
+        step_batch = getattr(self.predictor, "step_batch", None)
+        batched: List[str] = []
+        slots: List[Any] = []
 
         for flight_id, flight in self.flights.items():
             if flight.status == "CANCELLED" or flight_id in self.completed:
@@ -83,8 +88,7 @@ class ScheduledRealtimeEngine:
                 continue
 
             state = self.states[flight_id]
-            seed_end = _utc(state.history.iloc[-1]["timestamp_utc"])
-            if self.now <= seed_end:
+            if self.now <= state.seed_end:
                 seed_rows = state.history[
                     pd.to_datetime(state.history["timestamp_utc"], utc=True)
                     == pd.Timestamp(self.now)
@@ -101,6 +105,10 @@ class ScheduledRealtimeEngine:
                     raise RuntimeError(
                         f"{flight_id}: V5 state is out of sync with world clock"
                     )
+                if step_batch is not None:
+                    batched.append(flight_id)
+                    slots.append(flight_id)
+                    continue
                 try:
                     point = state.step(self.predictor)
                 except FlightCompleted:
@@ -113,20 +121,27 @@ class ScheduledRealtimeEngine:
                     })
                     continue
 
-            observations.append({
-                "flight_id": flight_id,
-                # Preserve the live position while the model is still flying
-                # beyond its timetable.  Consumers can surface this as a
-                # delay without treating the aircraft as landed.
-                "status": (
-                    "DELAYED"
-                    if self.now >= _utc(flight.actual_arrival)
-                    else "AIRBORNE"
-                ),
-                "timestamp": point["timestamp"],
-                "state": point,
-            })
+            slots.append(self._observation(flight, point))
 
+        if batched:
+            results = step_batch(batched)
+            for flight_id in batched:
+                output = results.get(flight_id)
+                if output is None:
+                    self.completed.add(flight_id)
+                    arrivals.append({
+                        "flight_id": flight_id,
+                        "arrived_at": _normalise_timestamp(self.states[flight_id].now),
+                    })
+            done = {}
+            for flight_id in batched:
+                output = results.get(flight_id)
+                if output is not None:
+                    point = self.states[flight_id].advance_fast(output)
+                    done[flight_id] = self._observation(self.flights[flight_id], point)
+            slots = [done.get(s) if isinstance(s, str) else s for s in slots]
+
+        observations = [s for s in slots if s is not None]
         return {
             "tick": self.tick_number,
             "timestamp": _normalise_timestamp(self.now),
@@ -134,4 +149,19 @@ class ScheduledRealtimeEngine:
             "flight_count": len(observations),
             "flights": observations,
             "arrivals": arrivals,
+        }
+
+    def _observation(self, flight: FlightInstance, point: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "flight_id": flight.flight_id,
+            # Preserve the live position while the model is still flying
+            # beyond its timetable.  Consumers can surface this as a delay
+            # without treating the aircraft as landed.
+            "status": (
+                "DELAYED"
+                if self.now >= _utc(flight.actual_arrival)
+                else "AIRBORNE"
+            ),
+            "timestamp": point["timestamp"],
+            "state": point,
         }

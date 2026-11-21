@@ -70,7 +70,7 @@ def analyse(points):
 
 
 def main():
-    prefix = get("/api/simulation-control/status").get("runPrefix")
+    prefix = get("/api/simulation-control/status").get("flightPrefix")
     states = get("/api/flight-states", page=1, pageSize=200, runPrefix=prefix)
     items = states.get("items", states)
     report = []

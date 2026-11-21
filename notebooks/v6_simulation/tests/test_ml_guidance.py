@@ -97,6 +97,9 @@ class TestTrajectorySmoothness(unittest.TestCase):
         self.assertLessEqual(s["max_dturn"], 1.5 + 1e-6)      # deg/s per 10 s step
         self.assertLessEqual(s["max_daccel"], 0.02 + 1e-6)    # kt/s per 10 s step
         self.assertLessEqual(s["arrive_kt"], 145.0)          # slowed before capture
+        # No orbiting: once within 5 km the aircraft lands within ~2 minutes.
+        from v6_simulation.config import AIRPORTS
+        self.assertLessEqual(self.sim.orbit_steps(self.ns, rows, AIRPORTS["VABB"]), 12)
 
 
 class TestGruInputWindow(unittest.TestCase):

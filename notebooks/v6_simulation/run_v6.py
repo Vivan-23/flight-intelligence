@@ -242,6 +242,7 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
     predictor = V5RealtimePredictor(
         v5_states,
         update,
+        update_batch=v5_namespace.get("realtime_update_flights_batch"),
         step_seconds=10,
         tabpfn_interval=tabpfn_interval,
     )
@@ -330,18 +331,27 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
     try:
         while args.realtime_ticks == 0 or ticks < args.realtime_ticks:
             started = time.perf_counter()
+            phase_times = {}
+            mark = time.perf_counter()
             if control is not None:
                 try: control.poll()
                 except RecoveryBlocked: raise
                 except Exception as exc: print(f"Simulation controls temporarily unavailable: {exc}", flush=True)
+            phase_times["controls"] = time.perf_counter() - mark
+            predictor.timing.clear()
+            mark = time.perf_counter()
             snapshot = engine.step()
+            phase_times["engine_step"] = time.perf_counter() - mark
             pending_snapshot = snapshot
+            mark = time.perf_counter()
             # A checkpoint includes every scheduled flight and its V5 window.
             # Serialising thousands of future flights on every 10-second tick
             # stalls the live clock. Save every ten simulated minutes instead;
             # control actions still call save_checkpoint immediately.
             if checkpoint_path and (ticks + 1) % checkpoint_every == 0:
                 save_checkpoint()
+            phase_times["checkpoint"] = time.perf_counter() - mark
+            mark = time.perf_counter()
             if queue_publisher is not None:
                 queue_publisher.publish_snapshot(snapshot)
             elif publisher is not None:
@@ -365,11 +375,21 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
             # At current traffic, printing every observation creates more than
             # one hundred Docker log writes per tick and starves the clock.
             # Keep a compact periodic health record instead.
+            phase_times["publish"] = time.perf_counter() - mark
             if ticks == 1 or ticks % 30 == 0:
+                model = predictor.timing
+                model_total = sum(model.get(k, 0.0) for k in ("gru_seconds", "hgb_seconds", "tabpfn_seconds", "physics_seconds"))
                 print(
                     f"tick={snapshot['tick']} | {snapshot['timestamp']} | "
                     f"active={snapshot['flight_count']} | "
-                    f"work={time.perf_counter() - started:.3f}s",
+                    f"work={time.perf_counter() - started:.3f}s | "
+                    f"step={phase_times['engine_step']:.3f} "
+                    f"(gru={model.get('gru_seconds', 0):.3f} hgb={model.get('hgb_seconds', 0):.3f} "
+                    f"tabpfn={model.get('tabpfn_seconds', 0):.3f}x{int(model.get('tabpfn_checkpoints', 0))} "
+                    f"physics={model.get('physics_seconds', 0):.3f} "
+                    f"overhead={phase_times['engine_step'] - model_total:.3f}) "
+                    f"publish={phase_times['publish']:.3f} controls={phase_times['controls']:.3f} "
+                    f"checkpoint={phase_times['checkpoint']:.3f}",
                     flush=True,
                 )
             remaining = args.wall_tick_seconds - (time.perf_counter() - started)
@@ -414,7 +434,7 @@ def run(args):
 
     from v6_simulation.checkpoint import exists as checkpoint_exists
     checkpoint_path = os.environ.get("FLIGHT_CHECKPOINT_PATH") if args.realtime_ticks is not None else None
-    signature = {"version": 2, "motion_model": "v5-residual-smooth-2", "week": args.week, "start_date": args.start_date,
+    signature = {"version": 2, "motion_model": "v5-residual-glide-3", "week": args.week, "start_date": args.start_date,
                  "seed": args.seed, "traffic_multiplier": args.traffic_multiplier,
                  "flights": args.flights, "notebook": args.v5_notebook,
                  "tabpfn_interval": args.tabpfn_interval}

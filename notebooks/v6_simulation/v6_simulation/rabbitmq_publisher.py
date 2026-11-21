@@ -33,21 +33,86 @@ class RabbitMQPublisher:
         self.channel: pika.adapters.blocking_connection.BlockingChannel | None = None
 
     def publish_snapshot(self, snapshot: Dict[str, Any]) -> None:
-        for observation in snapshot["flights"]:
-            state = observation["state"]
-            self.publish_state({
-                "flightId": observation["flight_id"],
-                "timestampUtc": state["timestamp"],
-                "latitude": state["latitude"],
-                "longitude": state["longitude"],
-                "altitudeFt": state["altitude_ft"],
-                "groundSpeedKt": state["ground_speed_kt"],
-                "verticalRateFpm": state["vertical_rate_fpm"],
-                "trackDeg": state["track_deg"],
-                "accelerationKtPerSec": state["acceleration_kt_per_sec"],
-                "turnRateDegPerSec": state["turn_rate_deg_per_sec"],
-                "phase": state["phase"],
-            })
+        """Publish one tick's observations in a single AMQP transaction.
+
+        One commit per tick replaces a broker confirmation per message. The
+        commit returns only once the broker has accepted every message, and a
+        failed tick is retried whole: event IDs are deterministic, so any
+        message delivered twice is deduplicated by the consumer's inbox.
+        """
+        bodies = [
+            (event_id, payload)
+            for event_id, payload in (
+                self._envelope(self._state_payload(o)) for o in snapshot["flights"]
+            )
+        ]
+        if not bodies:
+            return
+        last_error: Exception | None = None
+        for attempt in range(1, self.retries + 1):
+            try:
+                channel = self._tx_channel()
+                for event_id, payload in bodies:
+                    channel.basic_publish(
+                        exchange=EXCHANGE,
+                        routing_key=ROUTING_KEY,
+                        body=payload,
+                        properties=pika.BasicProperties(
+                            content_type="application/json",
+                            delivery_mode=2,
+                            message_id=event_id,
+                            type="flight.state.updated",
+                        ),
+                    )
+                channel.tx_commit()
+                return
+            except (AMQPError, OSError) as exc:
+                last_error = exc
+                self.close()
+                if attempt < self.retries:
+                    time.sleep(attempt)
+        raise RuntimeError("RabbitMQ did not commit the flight-state tick") from last_error
+
+    @staticmethod
+    def _state_payload(observation: Dict[str, Any]) -> Dict[str, Any]:
+        state = observation["state"]
+        return {
+            "flightId": observation["flight_id"],
+            "timestampUtc": state["timestamp"],
+            "latitude": state["latitude"],
+            "longitude": state["longitude"],
+            "altitudeFt": state["altitude_ft"],
+            "groundSpeedKt": state["ground_speed_kt"],
+            "verticalRateFpm": state["vertical_rate_fpm"],
+            "trackDeg": state["track_deg"],
+            "accelerationKtPerSec": state["acceleration_kt_per_sec"],
+            "turnRateDegPerSec": state["turn_rate_deg_per_sec"],
+            "phase": state["phase"],
+        }
+
+    @staticmethod
+    def _envelope(state: Dict[str, Any]):
+        # A replay of the same flight/timestamp must not produce a second
+        # database write or conflicting historical point.
+        event_id = str(uuid.uuid5(uuid.NAMESPACE_URL,
+            f"flight-state:{state['flightId']}:{state['timestampUtc']}"))
+        payload = json.dumps({
+            "eventId": event_id,
+            "eventType": "flight.state.updated",
+            "schemaVersion": 1,
+            "publishedAtUtc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "data": state,
+        }).encode("utf-8")
+        return event_id, payload
+
+    def _tx_channel(self):
+        if getattr(self, "tx_channel", None) is not None and self.tx_channel.is_open:
+            return self.tx_channel
+        self._channel()  # declares topology and opens the connection
+        channel = self.connection.channel()
+        channel.tx_select()
+        self.tx_channel = channel
+        return channel
 
     def publish_state(self, state: Dict[str, Any]) -> None:
         # A replay of the same flight/timestamp must not produce a second
@@ -117,6 +182,7 @@ class RabbitMQPublisher:
             self.connection.close()
         self.connection = None
         self.channel = None
+        self.tx_channel = None
 
     def _channel(self):
         if self.channel is not None and self.channel.is_open:

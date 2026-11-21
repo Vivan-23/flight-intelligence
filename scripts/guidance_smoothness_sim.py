@@ -29,7 +29,7 @@ def fly(ns, origin, dest, mode, rng, dt=10.0):
     rows = []
     for _ in range(8000):
         dist = ns["distance_to_destination"](s[0], s[1], d.lat, d.lon)
-        if dist <= 2 and s[2] <= 1500 and 120 <= s[3] <= 180 and abs(s[4]) <= 500:
+        if dist <= 2 and s[2] <= 1500 and 120 <= s[3] <= 180 and abs(s[4]) <= ns["ARRIVAL_VERTICAL_RATE_MAX_FPM"]:
             return np.array(rows), True
         p = s.copy()
         if mode == "noisy":       # unbiased model jitter around the current controls
@@ -40,6 +40,13 @@ def fly(ns, origin, dest, mode, rng, dt=10.0):
         s = ns["advance_position"](s, ns["constrain_state"](s, g, dt), dt)
         rows.append(s.copy())
     return np.array(rows), False
+
+
+def orbit_steps(ns, rows, dest):
+    """Steps spent after first coming within 5 km of the destination."""
+    d = [ns["distance_to_destination"](r[0], r[1], dest.lat, dest.lon) for r in rows]
+    first = next((i for i, x in enumerate(d) if x <= 5.0), len(d))
+    return len(d) - first
 
 
 def summary(rows):
@@ -63,7 +70,9 @@ def main():
             rows, ok = fly(ns, o, d, mode, rng)
             if not ok:
                 fails.append(f"{o}-{d}")
-            agg.append(summary(rows))
+            item = summary(rows)
+            item["final_5km_steps"] = orbit_steps(ns, rows, AIRPORTS[d])
+            agg.append(item)
         keys = agg[0].keys()
         worst[mode] = {k: round(float(max(a[k] for a in agg)), 4) for k in keys}
         worst[mode]["failed_routes"] = fails

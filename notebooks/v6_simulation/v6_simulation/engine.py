@@ -99,6 +99,8 @@ class RecursiveFlightState:
     history_rows: int = V5_HISTORY_ROWS
 
     generated_points: List[Dict[str, Any]] = field(default_factory=list)
+    # Rows appended by the batched fast path; merged into ``history`` lazily.
+    pending_rows: List[Dict[str, Any]] = field(default_factory=list, repr=False)
 
     def __post_init__(self) -> None:
         if self.step_seconds <= 0:
@@ -138,6 +140,41 @@ class RecursiveFlightState:
             self.now = self.history.iloc[-1]["timestamp_utc"]
 
         self.now = _utc(self.now)
+        # Seed boundaries never change for a state object, so the world clock
+        # can test them without touching the DataFrame every tick.
+        self.seed_start = _utc(self.history.iloc[0]["timestamp_utc"])
+        self.seed_end = _utc(self.history.iloc[-1]["timestamp_utc"])
+
+    def materialize(self) -> pd.DataFrame:
+        """Merge fast-path rows into ``history`` (keeps the newest rows)."""
+        if self.pending_rows:
+            fresh = pd.DataFrame(self.pending_rows)
+            fresh["timestamp_utc"] = pd.to_datetime(fresh["timestamp_utc"], utc=True)
+            self.history = (
+                pd.concat([self.history, fresh], ignore_index=True)
+                .tail(self.history_rows)
+                .reset_index(drop=True)
+            )
+            self.pending_rows = []
+        return self.history
+
+    def advance_fast(self, output: Mapping[str, Any]) -> Dict[str, Any]:
+        """Accept one predictor output for the next tick without pandas work."""
+        target = self.now + timedelta(seconds=self.step_seconds)
+        timestamp = _utc(output["timestamp_utc"])
+        if timestamp != target:
+            raise RuntimeError(
+                f"{self.flight.flight_id}: predictor returned {timestamp}, expected {target}"
+            )
+        row = dict(output)
+        row["timestamp_utc"] = timestamp
+        row.setdefault("trajectory_id", self.flight.flight_id)
+        row.setdefault("destination_icao", self.flight.destination)
+        self.pending_rows.append(row)
+        if len(self.pending_rows) >= self.history_rows:
+            self.materialize()
+        self.now = timestamp
+        return self._api_point(row)
     # ------------------------------------------------------------------
     # Current state
     # ------------------------------------------------------------------

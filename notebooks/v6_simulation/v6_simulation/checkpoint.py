@@ -19,12 +19,27 @@ from pathlib import Path
 VERSION = 2
 
 
+def _has_started(engine, fid):
+    """True once a flight has emitted or will emit at the next tick."""
+    flight = engine.flights[fid]
+    return fid in engine.completed or engine.now >= _as_utc(flight.actual_departure)
+
+
+def _as_utc(value):
+    import pandas as pd
+    return pd.Timestamp(value).tz_convert("UTC") if pd.Timestamp(value).tzinfo else pd.Timestamp(value).tz_localize("UTC")
+
+
 def capture(engine, predictor, *, prefix, signature, run_id=None, pending_snapshot=None, pending_command=None):
+    # Flights that have not departed are still exactly their seed, which the
+    # worker rebuilds at startup before restoring, so they are not stored.
     states = {}
     for fid, recursive in engine.states.items():
+        if not _has_started(engine, fid):
+            continue
         v5 = predictor.states[fid]
         states[fid] = {
-            "history": recursive.history,
+            "history": recursive.materialize(),
             "now": recursive.now,
             "v5": {
                 # The notebook bounds this to one strided GRU window.
@@ -123,8 +138,18 @@ def load(path, signature):
 
 
 def restore(engine, predictor, snapshot):
-    if set(engine.flights) != set(snapshot["states"]):
-        raise ValueError("Checkpoint flight set does not match rebuilt simulation")
+    unknown = set(snapshot["states"]) - set(engine.flights)
+    if unknown:
+        raise ValueError("Checkpoint contains flights missing from the rebuilt simulation")
+    engine.now = snapshot["now"]
+    # Every flight absent from the checkpoint must still be waiting on its seed.
+    missing_started = [
+        fid for fid in engine.flights
+        if fid not in snapshot["states"] and _has_started(engine, fid)
+        and engine.flights[fid].status != "CANCELLED"
+    ]
+    if missing_started:
+        raise ValueError(f"Checkpoint lacks state for departed flights, e.g. {missing_started[0]}")
     for fid, saved in snapshot["states"].items():
         state = engine.states[fid]
         state.history = saved["history"]

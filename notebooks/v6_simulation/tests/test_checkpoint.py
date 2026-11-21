@@ -55,3 +55,39 @@ class TestCheckpointFiles(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCaptureRestore(unittest.TestCase):
+    def test_restored_engine_continues_identically_and_skips_future_flights(self):
+        from datetime import timedelta
+        from types import SimpleNamespace
+        from v5_seed_builder import make_v5_seed
+        from v6_simulation.scheduler import build_base_week
+        from v6_simulation.scheduled_engine import ScheduledRealtimeEngine
+        from tests.test_scheduled_engine import fixed_predictor
+
+        week = build_base_week("2026-09-07")
+        first = min(f.actual_departure for f in week)
+        flights = sorted(week, key=lambda f: f.actual_departure)[:40]
+        seeds = {f.flight_id: make_v5_seed(f, seed=i) for i, f in enumerate(flights)}
+        def engine():
+            return ScheduledRealtimeEngine(flights, seeds, fixed_predictor, start_time=first)
+        # The fixed predictor keeps no model state; give capture an empty V5 view.
+        class Predictor(dict):
+            def __missing__(self, key):
+                value = SimpleNamespace(window=[], timestamp=None, step=0, reached=False,
+                                        tabpfn_cache={}, last_output=None)
+                self[key] = value
+                return value
+        live = engine()
+        for _ in range(120):
+            live.step()
+        snap = checkpoint.capture(live, SimpleNamespace(states=Predictor()), prefix="r", signature=SIGNATURE)
+        started = [f for f in flights if f.actual_departure <= live.now]
+        self.assertEqual(set(snap["states"]), {f.flight_id for f in started})
+        self.assertLess(len(snap["states"]), len(flights))
+
+        resumed = engine()
+        checkpoint.restore(resumed, SimpleNamespace(states=Predictor()), snap)
+        for _ in range(200):
+            self.assertEqual(live.step(), resumed.step())

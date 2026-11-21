@@ -121,3 +121,52 @@ class TestScheduledRealtimeEngine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BatchedFixedPredictor:
+    """Same motion as fixed_predictor, exposed through the batched interface."""
+    def __init__(self, engine_ref):
+        self.engine_ref = engine_ref
+        self.batches = []
+
+    def __call__(self, history, lat, lon):
+        return fixed_predictor(history, lat, lon)
+
+    def step_batch(self, flight_ids):
+        self.batches.append(list(flight_ids))
+        results = {}
+        for fid in flight_ids:
+            state = self.engine_ref[0].states[fid]
+            history = state.materialize()
+            row = fixed_predictor(history, 0, 0).iloc[0].to_dict()
+            row["dt_sec"] = 10.0
+            results[fid] = row
+        return results
+
+
+class TestBatchedEngine(unittest.TestCase):
+    def test_batched_path_matches_per_flight_path(self):
+        week = build_base_week("2026-09-07")
+        first = min(f.actual_departure for f in week)
+        flights = sorted(
+            (f for f in week if f.actual_departure < first + timedelta(minutes=20)),
+            key=lambda f: f.actual_departure,
+        )[:6]
+        self.assertGreater(len(flights), 1)
+        start = first
+        seeds = {f.flight_id: make_v5_seed(f, seed=i) for i, f in enumerate(flights)}
+        plain = ScheduledRealtimeEngine(flights, seeds, fixed_predictor, start_time=start)
+        ref = [None]
+        batched_predictor = BatchedFixedPredictor(ref)
+        batched = ScheduledRealtimeEngine(flights, seeds, batched_predictor, start_time=start)
+        ref[0] = batched
+        for _ in range(240):
+            a, b = plain.step(), batched.step()
+            self.assertEqual(a, b)
+        self.assertTrue(any(len(batch) > 1 for batch in batched_predictor.batches))
+        # Lazily merged history equals the per-flight rolling history.
+        for fid in plain.states:
+            pa = plain.states[fid].history
+            pb = batched.states[fid].materialize()
+            self.assertEqual(len(pa), len(pb))
+            self.assertEqual(list(pa["timestamp_utc"]), list(pb["timestamp_utc"]))

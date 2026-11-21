@@ -23,7 +23,7 @@ GUIDANCE_FUNCTIONS = {
     "destination_turn_controller", "blend_learned_control",
     "apply_phase_guidance", "constrain_state", "advance_position",
     "gru_stride", "gru_history_rows", "gru_input_window",
-    "rate_limited_lag", "planned_speed_limit",
+    "rate_limited_lag", "planned_speed_limit", "_profile_altitude_for_distance",
 }
 GUIDANCE_CONSTANTS = {"VRATE_PHASE_LIMITS", "WINDOW"}
 
