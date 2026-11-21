@@ -4,6 +4,7 @@ from typing import List, Dict, Any
 
 from .config import AIRPORTS, ROUTES, V6Config
 from .schemas import FlightInstance
+from .route_capacity import route_conflicts
 
 @dataclass
 class ValidationReport:
@@ -44,6 +45,8 @@ def validate_schedule(flights: List[FlightInstance], week: int=None, config: V6C
             expected=f.scheduled_departure+__import__('datetime').timedelta(minutes=f.delay_minutes)
             if f.actual_departure != expected:
                 errors.append(f"{f.flight_id}: actual departure != scheduled + delay")
+
+    errors.extend(route_conflicts(flights))
 
     # Hourly airport load checks. Use a soft warning threshold so synthetic capacity
     # does not silently invalidate a scenario; hard failures are structural only.

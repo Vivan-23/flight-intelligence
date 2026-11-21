@@ -19,7 +19,16 @@ def _weighted_delay(rng, max_minutes):
     return rng.randint(181,max_minutes)
 
 def _clone(f, week):
-    return replace(f, week=week, flight_id=f"V6-W{week:02d}-{f.base_flight_id}")
+    # Scenario week N occupies its own calendar week: N-1 weeks after the
+    # base week. Without this offset all seven weeks would share dates.
+    shift = timedelta(days=7 * (week - 1))
+    return replace(
+        f, week=week, flight_id=f"V6-W{week:02d}-{f.base_flight_id}",
+        scheduled_departure=f.scheduled_departure + shift,
+        scheduled_arrival=f.scheduled_arrival + shift,
+        actual_departure=f.actual_departure + shift,
+        actual_arrival=f.actual_arrival + shift,
+    )
 
 def randomize_week(base_week: List[FlightInstance], week: int, seed: int, config: V6Config=None) -> Tuple[List[FlightInstance], List[dict]]:
     if week < 2:
@@ -37,10 +46,10 @@ def randomize_week(base_week: List[FlightInstance], week: int, seed: int, config
     disaster=None
     if rng.random() < config.disaster_probability_per_week:
         region=rng.choice([
-            ["VIDP","VILK","VEPT","VIJP","VIAR","VNSG","VIBY"],
-            ["VABB","VANP","VAAH","VAJB","VAID","VAAU"],
+            ["VIDP","VILK","VEPT","VIJP","VIAR","VISR","VIBY","VEGY","VEDH","VEPU","VEBN","VIAL"],
+            ["VABB","VAPO","VAAH","VABO","VAID","VAAU"],
             ["VOBL","VOHS","VOMM","VOCI","VOTV","VOCL","VOTR","VOGO"],
-            ["VECC","VEBS","VGAH"],
+            ["VECC","VEBS","VEGT","VARP","VABI","VEAP","VERC","VEDO","VEJH","VEBD","VEIM","VEAT"],
         ])
         disaster=rng.choice(["CYCLONE","SEVERE_STORM","FLOODING"])
         events.append({"type":"NATURAL_DISASTER","name":disaster,"airports":region})

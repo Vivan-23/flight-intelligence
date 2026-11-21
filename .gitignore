@@ -1,13 +1,29 @@
+# Local configuration
 .env
+.env.*
+!.env.example
+
+# Python environments and generated files
+.venv/
 __pycache__/
 *.py[cod]
-.venv/
+.pytest_cache/
+.ipynb_checkpoints/
 
-# Data
-data/
+# Local data and simulation output
+/data/
+outputs/
 
-# .NET / Build outputs
-**/bin/
-**/obj/
-**/.vs/
+# Frontend dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# .NET and editor output
+bin/
+obj/
+.vs/
 *.user
+
+# Derived model artifacts (normalization, tabular sample, fitted HGB)
+models/cache/

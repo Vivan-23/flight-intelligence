@@ -22,6 +22,7 @@ class Route:
 
 @dataclass(frozen=True)
 class V6Config:
+    traffic_multiplier: int = 1
     base_week_days: int = 7
     flights_per_route_default: int = 1
     cancellation_probability: float = 0.035
@@ -37,7 +38,7 @@ class V6Config:
     min_turnaround_minutes: int = 45
     seed: int = 42
 
-# India-first 30-airport synthetic world.
+# India-first synthetic world: 45 domestic airports.
 AIRPORT_ROWS = [
     ("VIDP","Delhi",28.5562,77.1000,24),
     ("VABB","Mumbai",19.0896,72.8656,24),
@@ -49,26 +50,41 @@ AIRPORT_ROWS = [
     ("VAAH","Ahmedabad",23.0772,72.6347,14),
     ("VIJP","Jaipur",26.8242,75.8122,12),
     ("VILK","Lucknow",26.7606,80.8893,12),
-    ("VOHY","Mangaluru",12.9613,74.8901,10),
+    ("VOML","Mangaluru",12.9613,74.8901,10),
     ("VOCI","Kochi",10.1520,76.4019,12),
     ("VOCL","Kozhikode",11.1368,75.9553,9),
     ("VOTR","Tiruchirappalli",10.7654,78.7097,8),
     ("VOGO","Goa",15.3808,73.8314,12),
-    ("VANP","Pune",18.5821,73.9197,14),
-    ("VAJB","Vadodara",22.3362,73.2263,8),
+    ("VAPO","Pune",18.5821,73.9197,14),
+    ("VABO","Vadodara",22.3362,73.2263,8),
     ("VAID","Indore",22.7225,75.8011,10),
     ("VEBS","Bhubaneswar",20.2444,85.8178,10),
     ("VEPT","Patna",25.5913,85.0879,9),
-    ("VGAH","Guwahati",26.1061,91.5859,10),
+    ("VEGT","Guwahati",26.1061,91.5859,10),
     ("VAAU","Aurangabad",19.8627,75.3981,7),
-    ("VOBG","Belagavi",15.8593,74.6183,7),
-    ("VOJV","Vijayawada",16.5304,80.7968,8),
+    ("VABM","Belagavi",15.8593,74.6183,7),
+    ("VOBZ","Vijayawada",16.5304,80.7968,8),
     ("VOPC","Pondicherry",11.9680,79.8100,6),
     ("VIST","Satna",24.5623,80.8549,5),
-    ("VISP","Shimla",31.0818,77.0680,5),
+    ("VISM","Shimla",31.0818,77.0680,5),
     ("VIBY","Bareilly",28.4221,79.4508,5),
     ("VIAR","Amritsar",31.7096,74.7973,8),
-    ("VNSG","Srinagar",34.0040,74.7749,7),
+    ("VISR","Srinagar",33.9871,74.7742,7),
+    ("VEGY","Gaya",24.7443,84.9512,6),
+    ("VEDH","Darbhanga",26.1928,85.9169,6),
+    ("VEPU","Purnea",25.7596,87.4100,4),
+    ("VARP","Raipur",21.1804,81.7388,10),
+    ("VABI","Bilaspur",21.9884,82.1110,5),
+    ("VEAP","Ambikapur",22.993333,83.192778,4),
+    ("VERC","Ranchi",23.3143,85.3217,9),
+    ("VEDO","Deoghar",24.44567,86.7070,5),
+    ("VEBN","Varanasi",25.45117,82.85867,10),
+    ("VIAL","Prayagraj",25.4401,81.7339,7),
+    ("VEJH","Jharsuguda",21.91483,84.04867,6),
+    ("VEBD","Bagdogra",26.6812,88.3286,9),
+    ("VEIM","Imphal",24.7600,93.8967,8),
+    ("VEAT","Agartala",23.890667,91.239333,8),
+    ("VOPB","Port Blair",11.6412,92.7297,8),
 ]
 
 AIRPORTS: Dict[str, Airport] = {
@@ -76,28 +92,74 @@ AIRPORTS: Dict[str, Airport] = {
     for icao, name, lat, lon, cap in AIRPORT_ROWS
 }
 
+# Optional destinations for explicitly requested long-distance simulation.
+# Coordinates are airport reference points; these routes are outside the
+# original India-focused training distribution and require model validation.
+INTERNATIONAL_AIRPORT_ROWS = [
+    ("OMDB", "Dubai International", 25.2532, 55.3657, "AE", "Asia/Dubai"),
+    ("WSSS", "Singapore Changi", 1.3502, 103.9940, "SG", "Asia/Singapore"),
+    ("EGLL", "London Heathrow", 51.4700, -0.4543, "GB", "Europe/London"),
+    ("KJFK", "New York JFK", 40.6413, -73.7781, "US", "America/New_York"),
+    ("OTHH", "Doha Hamad", 25.2731, 51.6081, "QA", "Asia/Qatar"),
+    ("OMAA", "Abu Dhabi Zayed", 24.4330, 54.6511, "AE", "Asia/Dubai"),
+    ("VTBS", "Bangkok Suvarnabhumi", 13.6900, 100.7501, "TH", "Asia/Bangkok"),
+    ("VHHH", "Hong Kong International", 22.3080, 113.9185, "HK", "Asia/Hong_Kong"),
+    ("RJTT", "Tokyo Haneda", 35.5494, 139.7798, "JP", "Asia/Tokyo"),
+    ("YSSY", "Sydney Kingsford Smith", -33.9399, 151.1753, "AU", "Australia/Sydney"),
+    ("LFPG", "Paris Charles de Gaulle", 49.0097, 2.5479, "FR", "Europe/Paris"),
+    ("EDDF", "Frankfurt", 50.0379, 8.5622, "DE", "Europe/Berlin"),
+]
+for _code, _name, _lat, _lon, _country, _timezone in INTERNATIONAL_AIRPORT_ROWS:
+    AIRPORTS[_code] = Airport(_code, _name, _lat, _lon, _country, 20, _timezone)
+
 # Directed trunk + regional network. The scheduler uses these as recurring services.
 ROUTE_PAIRS = [
     ("VIDP","VABB"),("VIDP","VOBL"),("VIDP","VOHS"),("VIDP","VECC"),
     ("VIDP","VOMM"),("VIDP","VAAH"),("VIDP","VIJP"),("VIDP","VILK"),
-    ("VIDP","VEPT"),("VIDP","VGAH"),("VIDP","VIAR"),("VIDP","VNSG"),
+    ("VIDP","VEPT"),("VIDP","VEGT"),("VIDP","VIAR"),("VIDP","VISR"),
     ("VABB","VOBL"),("VABB","VOHS"),("VABB","VOMM"),("VABB","VOCI"),
-    ("VABB","VOGO"),("VABB","VANP"),("VABB","VAAH"),("VABB","VAID"),
+    ("VABB","VOGO"),("VABB","VAPO"),("VABB","VAAH"),("VABB","VAID"),
     ("VOBL","VOHS"),("VOBL","VOMM"),("VOBL","VOCI"),("VOBL","VOGO"),
-    ("VOBL","VOHY"),("VOBL","VECC"),("VOBL","VOJV"),
+    ("VOBL","VOML"),("VOBL","VECC"),("VOBL","VOBZ"),
     ("VOHS","VOMM"),("VOHS","VOCI"),("VOHS","VECC"),("VOHS","VAAH"),
     ("VOMM","VOCI"),("VOMM","VOTV"),("VOMM","VECC"),("VOMM","VOGO"),
-    ("VECC","VEBS"),("VECC","VEPT"),("VECC","VGAH"),("VECC","VILK"),
-    ("VAAH","VANP"),("VAAH","VAJB"),("VAAH","VILK"),
-    ("VANP","VAID"),("VANP","VAAU"),("VANP","VOGO"),
+    ("VECC","VEBS"),("VECC","VEPT"),("VECC","VEGT"),("VECC","VILK"),
+    ("VAAH","VAPO"),("VAAH","VABO"),("VAAH","VILK"),
+    ("VAPO","VAID"),("VAPO","VAAU"),("VAPO","VOGO"),
     ("VOCI","VOTV"),("VOCI","VOCL"),("VOCI","VOTR"),
-    ("VOGO","VOHY"),("VOGO","VOTV"),("VOGO","VEBS"),
+    ("VOGO","VOML"),("VOGO","VOTV"),("VOGO","VEBS"),
     ("VIJP","VILK"),("VIJP","VEPT"),("VIJP","VIDP"),
-    ("VILK","VEPT"),("VEPT","VGAH"),("VGAH","VNSG"),
-    ("VIAR","VIDP"),("VNSG","VIDP"),("VOJV","VOMM"),
-    ("VOJV","VOBL"),("VOBG","VOBL"),("VAAU","VABB"),
-    ("VOPC","VOMM"),("VIST","VIDP"),("VISP","VIDP"),("VIBY","VIDP"),
+    ("VILK","VEPT"),("VEPT","VEGT"),("VEGT","VISR"),
+    ("VIAR","VIDP"),("VISR","VIDP"),("VOBZ","VOMM"),
+    ("VOBZ","VOBL"),("VABM","VOBL"),("VAAU","VABB"),
+    ("VOPC","VOMM"),("VIST","VIDP"),("VISM","VIDP"),("VIBY","VIDP"),
+    ("VIDP","VEGY"),("VEGY","VIDP"),("VIDP","VEDH"),("VEDH","VIDP"),
+    ("VECC","VEPU"),("VEPU","VECC"),("VIDP","VARP"),("VARP","VIDP"),
+    ("VABI","VABB"),("VABB","VABI"),("VEAP","VERC"),("VERC","VEAP"),
+    ("VERC","VIDP"),("VIDP","VERC"),("VEDO","VECC"),("VECC","VEDO"),
+    ("VEBN","VIDP"),("VIDP","VEBN"),("VIAL","VABB"),("VABB","VIAL"),
+    ("VEJH","VOBL"),("VOBL","VEJH"),("VEBD","VECC"),("VECC","VEBD"),
+    ("VEIM","VEGT"),("VEGT","VEIM"),("VEAT","VECC"),("VECC","VEAT"),
+    ("VOPB","VOMM"),("VOMM","VOPB"),
 ]
+# Complete one reverse link for each domestic airport that otherwise had
+# no inbound or outbound service. Append after the existing pairs so existing
+# route identifiers stay stable.
+for _airport in AIRPORT_ROWS:
+    _icao = _airport[0]
+    if not any(origin == _icao for origin, _ in ROUTE_PAIRS):
+        _incoming = next((origin for origin, dest in ROUTE_PAIRS if dest == _icao), None)
+        if _incoming is not None: ROUTE_PAIRS.append((_icao, _incoming))
+    if not any(dest == _icao for _, dest in ROUTE_PAIRS):
+        _outgoing = next((dest for origin, dest in ROUTE_PAIRS if origin == _icao), None)
+        if _outgoing is not None: ROUTE_PAIRS.append((_outgoing, _icao))
+
+# International connections always have one Indian endpoint. Append to keep
+# existing domestic route identifiers stable.
+for _i, (_code, *_rest) in enumerate(INTERNATIONAL_AIRPORT_ROWS):
+    _hub = "VABB" if _i % 2 == 0 else "VIDP"
+    ROUTE_PAIRS.extend([(_hub, _code), (_code, _hub)])
+
 def _haversine(a, b):
     import math
     r=6371.0088

@@ -1,0 +1,54 @@
+{
+  "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonSageMaker/current/us-east-1/index.json",
+  "effective_date": "2026-11-20T03:15:29Z",
+  "rates": [
+    {
+      "usage": "USE1-Processing:ml.g4dn.xlarge",
+      "price_usd": "0.7360000000",
+      "unit": "Hrs",
+      "description": "$0.736 per Processing ml.g4dn.xlarge hour in US East (N. Virginia)"
+    },
+    {
+      "usage": "USE1-Train:ml.g4dn.xlarge",
+      "price_usd": "0.7360000000",
+      "unit": "Hrs",
+      "description": "$0.736 for Training job ml.g4dn.xlarge per hour in US East (N. Virginia)"
+    },
+    {
+      "usage": "USE1-Notebk:ml.g5.xlarge",
+      "price_usd": "1.4100000000",
+      "unit": "Hrs",
+      "description": "$1.408 per Notebook ml.g5.xlarge hour in US East (N. Virginia)"
+    },
+    {
+      "usage": "USE1-Host:ml.g5.xlarge",
+      "price_usd": "1.4080000000",
+      "unit": "Hrs",
+      "description": "$1.408 per Hosting ml.g5.xlarge hour in US East (N. Virginia)"
+    },
+    {
+      "usage": "USE1-Host:ml.g4dn.xlarge",
+      "price_usd": "0.7360000000",
+      "unit": "Hrs",
+      "description": "$0.736 for Endpoint ml.g4dn.xlarge"
+    },
+    {
+      "usage": "USE1-Processing:ml.g5.xlarge",
+      "price_usd": "1.4080000000",
+      "unit": "Hrs",
+      "description": "1.408 per Processing ml.g5.xlarge hour in US East (N. Virginia)"
+    },
+    {
+      "usage": "USE1-Notebk:ml.g4dn.xlarge",
+      "price_usd": "0.7360000000",
+      "unit": "Hrs",
+      "description": "$0.736 per Notebook ml.g4dn.xlarge hour in US East (N. Virginia)"
+    },
+    {
+      "usage": "USE1-Train:ml.g5.xlarge",
+      "price_usd": "1.4080000000",
+      "unit": "Hrs",
+      "description": "$1.408 per Training ml.g5.xlarge hour in US East (N. Virginia)"
+    }
+  ]
+}

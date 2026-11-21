@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 
 import pandas as pd
-from fastapi.testclient import TestClient
+from fastapi import HTTPException
 
 from v6_simulation.api import create_app
 from v6_simulation.realtime import RealtimeWorld
@@ -36,31 +36,35 @@ class TestAPI(unittest.TestCase):
             now=datetime(2026, 9, 7, 10, 0, tzinfo=timezone.utc),
         )
         self.flight_id = flight.flight_id
-        self.client = TestClient(create_app(world))
+        app = create_app(world)
+        # Windows' Proactor event loop can block while creating the local
+        # socket pair used by both TestClient and httpx's ASGI transport.
+        # These tests are contract tests, so invoke the registered endpoint
+        # functions directly and keep HTTP transport verification in the
+        # running-container smoke checks.
+        self.endpoints = {route.name: route.endpoint for route in app.routes}
 
     def test_health(self):
-        response = self.client.get("/api/v1/health")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["status"], "ok")
+        response = self.endpoints["health"]()
+        self.assertEqual(response["status"], "ok")
 
     def test_flight_response_is_frontend_friendly(self):
-        response = self.client.get(f"/api/v1/flights/{self.flight_id}")
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
+        body = self.endpoints["flight"](self.flight_id)
         self.assertIn("current", body)
         self.assertIn("prediction", body)
         self.assertEqual(body["prediction"]["interval_seconds"], 5)
         self.assertTrue(all("timestamp" in p for p in body["prediction"]["points"]))
 
     def test_missing_flight_is_404(self):
-        response = self.client.get("/api/v1/flights/DOES-NOT-EXIST")
-        self.assertEqual(response.status_code, 404)
+        with self.assertRaises(HTTPException) as raised:
+            self.endpoints["flight"]("DOES-NOT-EXIST")
+        self.assertEqual(raised.exception.status_code, 404)
 
     def test_tick_updates_state(self):
-        before = self.client.get(f"/api/v1/flights/{self.flight_id}").json()["timestamp"]
-        response = self.client.post("/api/v1/simulation/tick?seconds=5")
-        self.assertEqual(response.status_code, 200)
-        after = self.client.get(f"/api/v1/flights/{self.flight_id}").json()["timestamp"]
+        before = self.endpoints["flight"](self.flight_id)["timestamp"]
+        response = self.endpoints["tick"](seconds=5)
+        self.assertEqual(response["advanced_seconds"], 5)
+        after = self.endpoints["flight"](self.flight_id)["timestamp"]
         self.assertNotEqual(before, after)
 
 

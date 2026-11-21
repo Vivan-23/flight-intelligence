@@ -1,7 +1,5 @@
 import unittest
 
-from sympy import python
-
 from v6_simulation.scheduler import build_base_week
 from v6_simulation.randomizer import randomize_week
 from v6_simulation.validator import validate_schedule
@@ -24,6 +22,15 @@ class TestV6(unittest.TestCase):
         week2_base={f.base_flight_id for f in week2 if not f.extra_flight}
         self.assertEqual(base_ids,week2_base)
         self.assertTrue(all(f.week==2 for f in week2))
+
+    def test_scenario_weeks_occupy_consecutive_calendar_weeks(self):
+        from datetime import timedelta
+        sim=build_seven_weeks(seed=42)
+        base_start=min(f.scheduled_departure for f in sim["weeks"][0]).replace(hour=0,minute=0,second=0,microsecond=0)
+        for index,week in enumerate(sim["weeks"]):
+            start=base_start+timedelta(days=7*index)
+            end=start+timedelta(days=7)
+            self.assertTrue(all(start<=f.scheduled_departure<end for f in week), index+1)
 
     def test_seed_is_reproducible(self):
         base=build_base_week("2026-09-07")

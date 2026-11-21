@@ -182,14 +182,6 @@ class RecursiveFlightState:
         )
 
         df = df.sort_values("timestamp_utc")
-        print(
-            f"[RECURSIVE] {self.flight.flight_id} | "
-            f"history_now={self.now.isoformat()} | "
-            f"target={target_time.isoformat()} | "
-            f"prediction_start={df['timestamp_utc'].iloc[0].isoformat()} | "
-            f"prediction_end={df['timestamp_utc'].iloc[-1].isoformat()} | "
-            f"points={len(df)}"
-        )
         target = pd.Timestamp(target_time)
 
         # Find the two V5 points surrounding the requested timestamp.
@@ -342,6 +334,18 @@ class RecursiveFlightState:
         # --------------------------------------------------------------
 
         next_row = dict(next_state)
+
+        # V5 emits kinematic values only, so recursive output does not always
+        # contain stable identity/context from the original seed. Preserve the
+        # identifiers required by the next V5 callback; otherwise the second
+        # recursive call sees ``trajectory_id = NaN`` and cannot find its
+        # RealTimeFlightState.
+        for column in ("trajectory_id", "destination_icao"):
+            if column not in self.history.columns or column in next_row:
+                continue
+            values = self.history[column].dropna()
+            if not values.empty:
+                next_row[column] = values.iloc[-1]
 
         # Pandas accepts a dictionary containing the same feature columns.
         self.history = pd.concat(
