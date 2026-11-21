@@ -7,12 +7,12 @@ import {SimulationControlPanel} from './SimulationControlPanel';
 import {HistoryPanel} from './HistoryPanel';
 import {FlightFilters} from './FlightFilters';
 import {emptyFilters,flightStatus,matchesFilters} from './domain';
-import {API_BASE_URL} from './api';
-import {formatDate} from './formatters';
+import {formatDate,formatIst} from './formatters';
+import {useSimulationClock} from './simulationClock';
 import './styles.css';
 function LiveMap(){
  const {flights,states,airports,status,error,loading,retry,lastReceived}=useFlightData();
- const [prefix,setPrefix]=useState(''); const [selected,setSelected]=useState<string|null>(null);
+ const {prefix,now:clockTime,online:clockOnline}=useSimulationClock(); const [selected,setSelected]=useState<string|null>(null);
  const [filters,setFilters]=useState({...emptyFilters}); const [controls,setControls]=useState(false);
  const [historyOpen,setHistoryOpen]=useState(false);
  const [historyStates,setHistoryStates]=useState<Record<string,FlightView['state']>|null>(null);
@@ -20,17 +20,19 @@ function LiveMap(){
  const [historicalFlights,setHistoricalFlights]=useState<Flight[]>([]);
  const [wall,setWall]=useState(()=>new Date());
  useEffect(()=>{const timer=setInterval(()=>setWall(new Date()),1000);return()=>clearInterval(timer)},[]);
- useEffect(()=>{let active=true;const refresh=async()=>{try{const r=await fetch(API_BASE_URL+'/api/simulation-control/status',{signal:AbortSignal.timeout(5000)});if(r.ok){const run=await r.json();if(active && run.flightPrefix)setPrefix(run.flightPrefix)}}catch{/* Retain current run until reconnect. */}};void refresh();const timer=setInterval(refresh,10000);return()=>{active=false;clearInterval(timer)}},[]);
  const scoped=useMemo(()=>prefix?flights.filter(f=>f.flightId.startsWith(prefix+'-')):flights,[flights,prefix]);
  const views=useMemo<FlightView[]>(()=>(historyStates?historicalFlights:scoped).map(f=>({...f,state:(historyStates??states)[f.flightId]})),[scoped,states,historyStates,historicalFlights]);
- const sim=historyStates ? loadedHistoryTime : Math.max(0,...views.map(v=>Date.parse(v.state?.timestampUtc||'')||0));
+ // Live time comes from the worker clock reported by the backend; the newest
+ // observation is only a fallback before the first status response.
+ const newestObservation=Math.max(0,...views.map(v=>Date.parse(v.state?.timestampUtc||'')||0));
+ const sim=historyStates ? loadedHistoryTime : (clockTime||newestObservation);
  useEffect(()=>{setHistoryStates(null);setHistoryOpen(false);setSelected(null)},[prefix]);
  const active=views.filter(f=>["Active","Delayed"].includes(flightStatus(f,sim)));
  const visible=views.filter(f=>matchesFilters(f,filters,sim,airports)&&Boolean(f.state));
  if(loading)return <main className="app-shell"><h1>Flight Intelligence</h1><p role="status">Connecting to live operations…</p></main>;
  return <main className="map-page">
  <FlightMap liveConnected={status==='connected'} historyTime={historyStates ? sim : undefined} scheduleFlights={views} flights={visible} airports={airports} selectedId={selected} onSelect={setSelected} simulationTime={sim} filtersContent={<details className="sidebar-filters"><summary>Filter flights</summary><FlightFilters value={filters} onChange={setFilters} flights={views} airports={airports}/></details>} fullPage />
- <nav className="map-toolbar" aria-label="Map navigation"><strong>Flight Intelligence</strong><button className="toolbar-button" aria-expanded={controls} aria-controls="simulation-popover" onClick={()=>{setHistoryOpen(false);setControls(v=>!v)}}>Controls {controls?'−':'+'}</button><button className="toolbar-button" aria-expanded={historyOpen} onClick={()=>{setControls(false);setHistoryOpen(v=>!v)}}>History {historyOpen?'−':'+'}</button><span className="toolbar-stat"><b>{active.length}</b> active</span><span className="toolbar-stat">● {historyStates?'History':status}</span><span className="toolbar-stat">Local {wall.toLocaleTimeString()}</span><span className="toolbar-stat">Simulation {sim?formatDate(sim)+' UTC':'waiting'}</span>
+ <nav className="map-toolbar" aria-label="Map navigation"><strong>Flight Intelligence</strong><button className="toolbar-button" aria-expanded={controls} aria-controls="simulation-popover" onClick={()=>{setHistoryOpen(false);setControls(v=>!v)}}>Controls {controls?'−':'+'}</button><button className="toolbar-button" aria-expanded={historyOpen} onClick={()=>{setControls(false);setHistoryOpen(v=>!v)}}>History {historyOpen?'−':'+'}</button><span className="toolbar-stat"><b>{active.length}</b> active</span><span className="toolbar-stat">● {historyStates?'History':status}</span><span className="toolbar-stat">Local {wall.toLocaleTimeString()}</span><span className="toolbar-stat" title={sim?formatDate(sim)+' UTC · '+(historyStates?'recorded time':clockOnline?'worker clock (live)':'worker clock paused'):undefined}>Simulation {sim?formatIst(sim)+' IST':'waiting'}{!historyStates&&clockTime>0&&!clockOnline?' (paused)':''}</span>
  {historyStates&&!historyOpen&&<button className="toolbar-button" onClick={()=>{setHistoryStates(null);setSelected(null)}}>Return to live</button>}
  {historyOpen&&<div className="control-popover"><HistoryPanel prefix={prefix} onSnapshot={(at,snapshot,roster)=>{setHistoricalFlights(roster);setLoadedHistoryTime(at);setHistoryStates(Object.fromEntries(snapshot.map(s=>[s.flightId,s])));setSelected(null)}} onClose={()=>setHistoryOpen(false)} onLive={()=>{setHistoryStates(null);setSelected(null);setHistoryOpen(false)}}/></div>}
  {controls&&<div id="simulation-popover" className="control-popover"><SimulationControlPanel flights={scoped} airports={airports} onClose={()=>setControls(false)} onApplied={retry}/></div>}</nav>

@@ -20,6 +20,23 @@ def _duration_minutes(distance_km: float) -> int:
     block = distance_km/cruise*60.0 + 35.0
     return max(55, int(round(block)))
 
+# International services per directed route per day: regional routes (Gulf,
+# South and South-East Asia) are busier than long-haul ones. These scale with
+# traffic like domestic routes so the international share stays meaningful.
+INTERNATIONAL_REGIONAL_KM = 6000.0
+INTERNATIONAL_REGIONAL_DAILY = 3
+INTERNATIONAL_LONG_HAUL_DAILY = 1
+
+
+def _daily_frequency(route, traffic_multiplier):
+    domestic = AIRPORTS[route.origin].country == AIRPORTS[route.destination].country == "IN"
+    if domestic:
+        return route.min_daily * traffic_multiplier
+    if route.distance_km <= INTERNATIONAL_REGIONAL_KM:
+        return INTERNATIONAL_REGIONAL_DAILY
+    return INTERNATIONAL_LONG_HAUL_DAILY
+
+
 def _pick_airline(route_index, day, wave):
     return AIRLINES[(route_index + day + wave) % len(AIRLINES)]
 
@@ -49,7 +66,7 @@ def build_base_week(start_date="2026-09-07", traffic_multiplier=1) -> List[Fligh
     for day in range(7):
         day_start=start+timedelta(days=day)
         for ri,route in enumerate(ROUTES):
-            freq=(route.min_daily * traffic_multiplier if AIRPORTS[route.origin].country == AIRPORTS[route.destination].country == "IN" else 1)
+            freq=_daily_frequency(route, traffic_multiplier)
             for occurrence in range(freq):
                 wave=WAVES[(ri+day+occurrence)%len(WAVES)]
                 dep=day_start.replace(hour=wave[0],minute=wave[1],second=0,microsecond=0)

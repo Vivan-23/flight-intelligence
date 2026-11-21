@@ -45,19 +45,21 @@ class ControlTests(unittest.TestCase):
         with self.assertRaises(RejectedCommand):self.agent._new_flight(str(uuid.uuid4()),{"origin":"BAD","destination":"EGLL","airline":"AI","flightNumber":"AI123","departureInMinutes":10})
         self.publisher.provision.assert_not_called()
 
-    def test_added_same_route_waits_for_existing_arrival(self):
+    def test_added_same_route_keeps_departure_separation(self):
         f=self.flight
         data={"origin":f.origin,"destination":f.destination,"airline":"AI","flightNumber":"AI777","departureInMinutes":25}
         self.agent._new_flight(str(uuid.uuid4()),data)
         added=next(x for x in self.engine.flights.values() if x.flight_number=="AI777")
-        self.assertGreaterEqual(added.actual_departure,f.actual_arrival)
+        # Requested 5 minutes after the existing departure: pushed to 10 minutes after.
+        self.assertEqual(added.actual_departure,f.actual_departure+timedelta(minutes=10))
         self.assertEqual(self.engine.states[added.flight_id].history.iloc[0]["timestamp_utc"],added.actual_departure)
-    def test_delayed_flight_waits_for_already_booked_route_slot(self):
+    def test_delayed_flight_keeps_separation_from_booked_departure(self):
         from dataclasses import replace
         f=self.flight
-        other=replace(f,flight_id="BOOKED",aircraft_id="OTHER",actual_departure=f.actual_arrival,actual_arrival=f.actual_arrival+(f.actual_arrival-f.actual_departure))
+        shift=timedelta(minutes=35)
+        other=replace(f,flight_id="BOOKED",aircraft_id="OTHER",actual_departure=f.actual_departure+shift,actual_arrival=f.actual_arrival+shift)
         self.engine.flights[other.flight_id]=other
         self.agent._changes(str(uuid.uuid4()),"delay_flight",{"flightId":f.flight_id,"delayMinutes":30})
         changed=self.engine.flights[f.flight_id]
-        self.assertGreaterEqual(changed.actual_departure,other.actual_arrival)
+        self.assertGreaterEqual(changed.actual_departure,other.actual_departure+timedelta(minutes=10))
         self.assertEqual(self.engine.flights[other.flight_id],other)

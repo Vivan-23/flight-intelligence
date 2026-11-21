@@ -76,7 +76,7 @@ class TestCaptureRestore(unittest.TestCase):
         class Predictor(dict):
             def __missing__(self, key):
                 value = SimpleNamespace(window=[], timestamp=None, step=0, reached=False,
-                                        tabpfn_cache={}, last_output=None)
+                                        last_output=None)
                 self[key] = value
                 return value
         live = engine()

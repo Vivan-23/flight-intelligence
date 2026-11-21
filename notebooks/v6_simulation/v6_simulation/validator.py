@@ -4,7 +4,7 @@ from typing import List, Dict, Any
 
 from .config import AIRPORTS, ROUTES, V6Config
 from .schemas import FlightInstance
-from .route_capacity import route_conflicts
+from .route_capacity import MAX_AIRBORNE, peak_airborne, route_conflicts
 
 @dataclass
 class ValidationReport:
@@ -47,6 +47,9 @@ def validate_schedule(flights: List[FlightInstance], week: int=None, config: V6C
                 errors.append(f"{f.flight_id}: actual departure != scheduled + delay")
 
     errors.extend(route_conflicts(flights))
+    peak = peak_airborne(flights)
+    if peak > MAX_AIRBORNE:
+        errors.append(f"planned airborne peak {peak} exceeds network cap {MAX_AIRBORNE}")
 
     # Hourly airport load checks. Use a soft warning threshold so synthetic capacity
     # does not silently invalidate a scenario; hard failures are structural only.
@@ -80,5 +83,7 @@ def validate_schedule(flights: List[FlightInstance], week: int=None, config: V6C
         "avg_delay_min":round(sum(f.delay_minutes for f in flights if f.status!="CANCELLED")/max(1,sum(f.status!="CANCELLED" for f in flights)),2),
         "airports":len(AIRPORTS),
         "unique_aircraft":len({f.aircraft_id for f in flights if f.aircraft_id}),
+        "peak_airborne":peak,
+        "international":sum(AIRPORTS[f.origin].country!="IN" or AIRPORTS[f.destination].country!="IN" for f in flights if f.status!="CANCELLED"),
     }
     return ValidationReport(ok=not errors,errors=errors,warnings=warnings,stats=stats)

@@ -1,7 +1,7 @@
 """The batched realtime update must reproduce the single-flight update exactly.
 
 Runs the notebook's real guidance/realtime code with deterministic stand-in
-models (no GPU, data or TabPFN token needed).
+models (no GPU or data needed).
 """
 import ast
 import contextlib
@@ -24,7 +24,7 @@ FULL_CELLS_MARKERS = [
     "DESTINATION TURN CONTROLLER", "V5 HYBRID GUIDANCE", "HARD CONSTRAINTS",
     "DETERMINISTIC POSITION INTEGRATION", "GRU + GUIDANCE + CONSTRAINTS",
     "V5 MULTIMODEL CONFIGURATION", "MULTIMODEL CONTROL PREDICTION",
-    "MULTIMODEL-GUIDED NEXT STATE", "FULL REAL-TIME / MULTI-FLIGHT GENERATOR",
+    "MULTIMODEL-GUIDED NEXT STATE", "RUNTIME PROFILE", "FULL REAL-TIME / MULTI-FLIGHT GENERATOR",
 ]
 FUNCTIONS_ONLY_MARKERS = ["BUILD SUPERVISED TABULAR CONTROL DATA"]
 
@@ -75,9 +75,6 @@ def load_namespace():
         hgb_models={"vertical_rate_fpm": StubRegressor(4, 900.0),
                     "acceleration_kt_per_sec": StubRegressor(5, 0.03),
                     "turn_rate_deg_per_sec": StubRegressor(6, 0.4)},
-        tabpfn_models={"vertical_rate_fpm": StubRegressor(2, 700.0),
-                       "acceleration_kt_per_sec": StubRegressor(3, 0.02),
-                       "turn_rate_deg_per_sec": StubRegressor(10, 0.3)},
     )
     return ns
 
@@ -107,24 +104,17 @@ class TestBatchEquivalence(unittest.TestCase):
             return {f: ns["RealTimeFlightState"](f, seed(f, la, lo, h, start), dla, dlo)
                     for f, la, lo, h, dla, dlo in flights}
         single, batch = build(), build()
-        interval = 7  # force several TabPFN refreshes, staggered per flight
-        for k, state in enumerate(batch.values()):
-            state.tabpfn_cache["last_step"] = k - interval
-            single[state.flight_id].tabpfn_cache["last_step"] = k - interval
-            state.tabpfn_cache["prediction"] = {t: 0.0 for t in ns["CONTROL_TARGETS"]}
-            single[state.flight_id].tabpfn_cache["prediction"] = {t: 0.0 for t in ns["CONTROL_TARGETS"]}
 
         for _ in range(400):
-            expected = {f: ns["realtime_update_flight"](s, tabpfn_interval=interval, step_seconds=10)[0]
+            expected = {f: ns["realtime_update_flight"](s, step_seconds=10)[0]
                         for f, s in single.items()}
             got, timing = ns["realtime_update_flights_batch"](
-                list(batch.values()), tabpfn_interval=interval, step_seconds=10)
+                list(batch.values()), step_seconds=10)
             for f in single:
                 a, b = single[f], batch[f]
                 self.assertEqual(a.reached, b.reached, f)
                 self.assertEqual(a.step, b.step, f)
                 np.testing.assert_allclose(a.window, b.window, rtol=1e-6, atol=1e-6, err_msg=f)
-                self.assertEqual(a.tabpfn_cache["last_step"], b.tabpfn_cache["last_step"], f)
                 if expected[f] is not None:
                     self.assertEqual(expected[f]["timestamp_utc"], got[f]["timestamp_utc"])
                     self.assertEqual(expected[f]["phase"], got[f]["phase"])
@@ -143,7 +133,7 @@ class TestBatchEquivalence(unittest.TestCase):
         ns["model"].forward = counting
         hgb = ns["hgb_models"]["vertical_rate_fpm"]
         before = hgb.calls
-        ns["realtime_update_flights_batch"](states, tabpfn_interval=1000, step_seconds=10)
+        ns["realtime_update_flights_batch"](states, step_seconds=10)
         self.assertEqual(calls["gru"], 1)
         self.assertEqual(hgb.calls - before, 1)
 

@@ -198,53 +198,14 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
             flight.flight_id, seed, destination[0], destination[1]
         )
 
-    # TabPFN takes seconds per checkpoint.  If every flight asks for it on the
-    # same tick, the shared 10-second world clock stalls.  Give each flight an
-    # inexpensive HGB control cache first, then distribute genuine TabPFN
-    # refreshes across the long checkpoint interval.  GRU and HGB still run at
-    # every 10-second simulation step.
-    tabpfn_interval = max(1, int(args.tabpfn_interval))
-    # The notebook's shared control helper reads this module-global value.
-    # Updating it here is required for realtime_update_flight(), which accepts
-    # an interval argument but delegates the checkpoint decision to that helper.
-    v5_namespace["TABPFN_INFERENCE_INTERVAL"] = tabpfn_interval
-    v5_namespace["REALTIME_TABPFN_INTERVAL"] = tabpfn_interval
-    feature_builder = v5_namespace.get("build_current_tabular_features")
-    hgb_models = v5_namespace.get("hgb_models")
-    control_targets = v5_namespace.get("CONTROL_TARGETS")
-    if not feature_builder or not hgb_models or not control_targets:
+    if not v5_namespace.get("hgb_models") or not v5_namespace.get("CONTROL_TARGETS"):
         raise RuntimeError("V5 control specialists were not loaded from the notebook.")
-    warmup_ticks = min(30, max(1, tabpfn_interval - 1))
-    state_count = max(1, len(v5_states))
-    def stagger_tabpfn_refreshes(only_missing=False):
-        for index, state in enumerate(v5_states.values()):
-            if only_missing and state.tabpfn_cache["prediction"] is not None:
-                # Restored flight: keep its saved refresh schedule so the
-                # resumed run follows the same trajectory as an uninterrupted one.
-                continue
-            if state.tabpfn_cache["prediction"] is None:
-                features = feature_builder(
-                    state.window[-1], state.destination_lat, state.destination_lon
-                )
-                state.tabpfn_cache["prediction"] = {
-                    target: float(hgb_models[target].predict(features)[0])
-                    for target in control_targets
-                }
-            first_refresh = warmup_ticks + int(
-                index * (tabpfn_interval - warmup_ticks) / state_count
-            )
-            state.tabpfn_cache["last_step"] = (
-                state.step + first_refresh - tabpfn_interval
-            )
-
-    stagger_tabpfn_refreshes()
 
     predictor = V5RealtimePredictor(
         v5_states,
         update,
         update_batch=v5_namespace.get("realtime_update_flights_batch"),
         step_seconds=10,
-        tabpfn_interval=tabpfn_interval,
     )
     start_time = min(f.actual_departure for f in active)
     engine = ScheduledRealtimeEngine(
@@ -258,7 +219,6 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
     if resumed:
         from v6_simulation.checkpoint import restore
         restore(engine, predictor, resumed)
-        stagger_tabpfn_refreshes(only_missing=True)
         print(f"Restored simulation tick {engine.tick_number} at {engine.now.isoformat()}", flush=True)
     publisher = None
     if args.backend_url:
@@ -323,7 +283,7 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
     print("\nV6 SCHEDULED REALTIME RUN")
     print(
         "Wall tick: 1 second | Simulation tick: 10 seconds | "
-        f"TabPFN refresh interval: {tabpfn_interval} ticks (staggered)",
+        "models: GRU + HGB (batched)",
         flush=True,
     )
     print("Press Ctrl+C to stop a continuous run.")
@@ -378,14 +338,13 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
             phase_times["publish"] = time.perf_counter() - mark
             if ticks == 1 or ticks % 30 == 0:
                 model = predictor.timing
-                model_total = sum(model.get(k, 0.0) for k in ("gru_seconds", "hgb_seconds", "tabpfn_seconds", "physics_seconds"))
+                model_total = sum(model.get(k, 0.0) for k in ("gru_seconds", "hgb_seconds", "physics_seconds"))
                 print(
                     f"tick={snapshot['tick']} | {snapshot['timestamp']} | "
                     f"active={snapshot['flight_count']} | "
                     f"work={time.perf_counter() - started:.3f}s | "
                     f"step={phase_times['engine_step']:.3f} "
                     f"(gru={model.get('gru_seconds', 0):.3f} hgb={model.get('hgb_seconds', 0):.3f} "
-                    f"tabpfn={model.get('tabpfn_seconds', 0):.3f}x{int(model.get('tabpfn_checkpoints', 0))} "
                     f"physics={model.get('physics_seconds', 0):.3f} "
                     f"overhead={phase_times['engine_step'] - model_total:.3f}) "
                     f"publish={phase_times['publish']:.3f} controls={phase_times['controls']:.3f} "
@@ -434,10 +393,14 @@ def run(args):
 
     from v6_simulation.checkpoint import exists as checkpoint_exists
     checkpoint_path = os.environ.get("FLIGHT_CHECKPOINT_PATH") if args.realtime_ticks is not None else None
-    signature = {"version": 2, "motion_model": "v5-residual-glide-3", "week": args.week, "start_date": args.start_date,
+    from v6_simulation.route_capacity import MAX_AIRBORNE, ROUTE_SEPARATION_MINUTES
+    from v6_simulation.config import ROUTES
+    signature = {"version": 3, "motion_model": "gru-hgb-glide-4",
+                 "network": {"routes": len(ROUTES), "separation_min": ROUTE_SEPARATION_MINUTES,
+                             "max_airborne": MAX_AIRBORNE},
+                 "week": args.week, "start_date": args.start_date,
                  "seed": args.seed, "traffic_multiplier": args.traffic_multiplier,
-                 "flights": args.flights, "notebook": args.v5_notebook,
-                 "tabpfn_interval": args.tabpfn_interval}
+                 "flights": args.flights, "notebook": args.v5_notebook}
     resumed = None
     if checkpoint_path and os.environ.get("FLIGHT_CHECKPOINT_REQUIRED") == "1" and not checkpoint_exists(checkpoint_path):
         raise RuntimeError("Required recovery checkpoint is missing; refusing to start a fresh run")
@@ -595,7 +558,6 @@ def run(args):
                 destination_coord[0],
                 destination_coord[1],
                 max_steps=args.max_steps,
-                tabpfn_interval=args.tabpfn_interval,
             )
 
             elapsed = time.perf_counter() - flight_start
@@ -724,12 +686,6 @@ def parse_args():
         type=int,
         default=3000,
         help="Maximum V5 trajectory steps.",
-    )
-    parser.add_argument(
-        "--tabpfn-interval",
-        type=int,
-        default=75,
-        help="V5 TabPFN checkpoint interval.",
     )
     parser.add_argument(
         "--v5-notebook",

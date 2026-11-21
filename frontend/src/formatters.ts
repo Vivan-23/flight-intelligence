@@ -14,6 +14,19 @@ export function formatDate(value: number) {
       })
     : "—";
 }
+/** Simulation time in India Standard Time, matching the sunrise/sunset label. */
+export function formatIst(value: number) {
+  return Number.isFinite(value)
+    ? new Date(value).toLocaleString("en-GB", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+    : "—";
+}
 export function formatDuration(minutes: number) {
   const rounded = Math.max(0, Math.round(minutes));
   return `${Math.floor(rounded / 60)}h ${rounded % 60}m`;

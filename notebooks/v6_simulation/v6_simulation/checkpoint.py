@@ -14,9 +14,9 @@ import numpy as np
 import torch
 from pathlib import Path
 
-# 2: V5 window holds the full bounded GRU history (not only 30 rows), and
-#    learned controls affect motion, so TabPFN cadence is part of the signature.
-VERSION = 2
+# 2: V5 window holds the full bounded GRU history (not only 30 rows).
+# 3: model ensemble is GRU + HGB; V5 states carry no tabular-model cache.
+VERSION = 3
 
 
 def _has_started(engine, fid):
@@ -47,7 +47,6 @@ def capture(engine, predictor, *, prefix, signature, run_id=None, pending_snapsh
                 "timestamp": v5.timestamp,
                 "step": v5.step,
                 "reached": v5.reached,
-                "tabpfn_cache": v5.tabpfn_cache.copy(),
                 "last_output": v5.last_output,
             },
         }
@@ -128,8 +127,6 @@ def load(path, signature):
             raise
         print(f"Checkpoint {path} is unreadable ({exc!r}); using {fallback}", flush=True)
         snapshot = _read(fallback)
-    # TabPFN predictions now shape motion through bounded residuals, so the
-    # refresh cadence is part of the scientific configuration.
     if snapshot.get("version") != VERSION or snapshot.get("signature") != signature:
         raise IncompatibleCheckpoint("Checkpoint does not match this simulation configuration")
     if not snapshot.get("prefix") or not snapshot.get("states"):

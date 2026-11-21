@@ -9,8 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.worker.txt ./
-# Install CUDA PyTorch first.  requirements.worker.txt intentionally omits
-# torch so TabPFN cannot replace this build with a CPU-only wheel.
+# Install CUDA PyTorch first. requirements.worker.txt intentionally omits
+# torch so no dependency can replace this build with a CPU-only wheel.
 RUN pip install --index-url https://download.pytorch.org/whl/cu128 torch==2.11.0+cu128
 RUN pip install -r requirements.worker.txt
 

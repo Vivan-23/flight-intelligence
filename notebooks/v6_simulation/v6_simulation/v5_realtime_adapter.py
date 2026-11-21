@@ -18,7 +18,7 @@ class V5RealtimePredictor:
     ``states`` must contain one V5 ``RealTimeFlightState`` per V6 flight ID.
     ``update`` is the V5 notebook's ``realtime_update_flight`` function after
     it has loaded the shared ML models.  Keeping the models in the notebook
-    process prevents a second copy of GRU/HGB/TabPFN from being loaded.
+    process prevents a second copy of the GRU/HGB models from being loaded.
     """
 
     def __init__(
@@ -28,7 +28,6 @@ class V5RealtimePredictor:
         *,
         update_batch: Callable[..., Any] | None = None,
         step_seconds: int = 10,
-        tabpfn_interval: int = 75,
     ) -> None:
         if step_seconds <= 0:
             raise ValueError("step_seconds must be > 0")
@@ -39,12 +38,8 @@ class V5RealtimePredictor:
             # Hide step_batch so the engine falls back to per-flight calls.
             self.step_batch = None
         self.step_seconds = step_seconds
-        self.tabpfn_interval = max(1, int(tabpfn_interval))
-        # Accumulated notebook timing (gru/hgb/tabpfn/physics seconds, refreshes).
+        # Accumulated notebook timing (gru/hgb/physics seconds).
         self.timing: Dict[str, float] = {}
-        self._supports_tabpfn_interval = (
-            "tabpfn_interval" in inspect.signature(update).parameters
-        )
 
     def __call__(self, history: pd.DataFrame, _destination_lat: float, _destination_lon: float) -> pd.DataFrame:
         if "trajectory_id" not in history.columns:
@@ -55,8 +50,6 @@ class V5RealtimePredictor:
             raise KeyError(f"No loaded V5 realtime state for {flight_id}")
 
         kwargs = {"step_seconds": self.step_seconds}
-        if self._supports_tabpfn_interval:
-            kwargs["tabpfn_interval"] = self.tabpfn_interval
         output, timing = self.update(state, **kwargs)
         for key, value in (timing or {}).items():
             self.timing[key] = self.timing.get(key, 0.0) + float(value)
@@ -81,7 +74,7 @@ class V5RealtimePredictor:
                 raise KeyError(f"No loaded V5 realtime state for {flight_id}")
             states.append(state)
         outputs, timing = self.update_batch(
-            states, tabpfn_interval=self.tabpfn_interval, step_seconds=self.step_seconds
+            states, step_seconds=self.step_seconds
         )
         for key, value in (timing or {}).items():
             self.timing[key] = self.timing.get(key, 0.0) + float(value)

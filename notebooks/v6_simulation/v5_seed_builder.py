@@ -360,7 +360,6 @@ def generate_with_v5(
     *,
     seed: int | None = None,
     max_steps: int = 3000,
-    tabpfn_interval: int = 25,
 ) -> tuple[pd.DataFrame, bool]:
     """
     Convenience bridge from a V6 FlightInstance to the EXISTING V5
@@ -388,7 +387,6 @@ def generate_with_v5(
         destination_lat,
         destination_lon,
         max_steps=max_steps,
-        tabpfn_interval=tabpfn_interval,
     )
 
     return trajectory, reached

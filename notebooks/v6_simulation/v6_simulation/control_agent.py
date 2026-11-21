@@ -47,7 +47,8 @@ class ControlAgent:
         self._heartbeat_thread.start()
 
     def _heartbeat_loop(self):
-        while not self._stop_heartbeat.wait(20):
+        # Frequent heartbeats keep the browser's simulation clock accurate.
+        while not self._stop_heartbeat.wait(5):
             try: self.heartbeat()
             except requests.RequestException as exc: print(f"Control heartbeat failed: {exc}",flush=True)
 

@@ -306,7 +306,7 @@ export default function FlightMap({
             <path d="M3 20h18M5.5 16h13M7 16a5 5 0 0 1 10 0M4 9l1.5 1.5M20 9l-1.5 1.5" />
             <animate.path initial={false} animate={{ d: solar?.night ? "M12 2v7M9.5 4.5 12 2l2.5 2.5" : "M12 2v7M9.5 6.5 12 9l2.5-2.5" }} transition={{ duration: 0.7, ease: "easeInOut" }}/>
           </svg>
-          <span>{solar?.label.match(/\d{2}:\d{2} IST/)?.[0] || "—"}</span>
+          <span>{solar ? solar.label : "—"}</span>
         </span>
         <button onClick={() => setFitRequest((n) => n + 1)}>
           Fit active flights

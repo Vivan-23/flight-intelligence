@@ -66,7 +66,6 @@ services:
       FLIGHT_INTELLIGENCE_ROOT: /app
       BACKEND_URL: http://api:8080
       RABBITMQ_URL: amqp://flightintelligence:${RABBITMQ_PASSWORD:-flightintelligence_dev}@rabbitmq:5672/%2F
-      TABPFN_TOKEN: ${TABPFN_TOKEN:?Set TABPFN_TOKEN in the project .env file.}
       CUDA_VISIBLE_DEVICES: "0"
       FLIGHT_CHECKPOINT_PATH: /app/state/checkpoint.pkl
       FLIGHT_CHECKPOINT_REQUIRED: ${FLIGHT_CHECKPOINT_REQUIRED:-0}
@@ -76,7 +75,7 @@ services:
     build:
       context: .
       dockerfile: notebooks/v6_simulation/Dockerfile
-    command: ["--week", "2", "--start-date", "2026-12-07", "--traffic-multiplier", "4", "--run-prefix", "AUTO", "--tabpfn-interval", "1200", "--realtime-ticks", "0"]
+    command: ["--week", "2", "--start-date", "2026-12-07", "--traffic-multiplier", "6", "--run-prefix", "AUTO", "--realtime-ticks", "0"]
     depends_on:
       api:
         condition: service_started

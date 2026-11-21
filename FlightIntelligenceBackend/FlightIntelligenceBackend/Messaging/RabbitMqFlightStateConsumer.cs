@@ -45,15 +45,26 @@ public sealed class RabbitMqFlightStateConsumer : BackgroundService
         _logger = logger;
     }
 
+    // Deliveries waiting to be persisted. Prefetch bounds how many are in flight.
+    private const ushort PrefetchCount = 500;
+    private const int MaxBatchSize = 500;
+    private static readonly TimeSpan BatchWindow = TimeSpan.FromMilliseconds(50);
+    private readonly object _channelLock = new();
+    private System.Threading.Channels.Channel<Delivery>? _pending;
+
+    private sealed record Delivery(ulong Tag, string? MessageId, byte[] Body);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
+                _pending = System.Threading.Channels.Channel.CreateUnbounded<Delivery>(
+                    new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true });
                 ConnectAndConsume();
-                _logger.LogInformation("RabbitMQ consumer is listening on {Queue}", Queue);
-                await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken);
+                _logger.LogInformation("RabbitMQ consumer is listening on {Queue} (batches of up to {Batch})", Queue, MaxBatchSize);
+                await ProcessBatchesAsync(_pending.Reader, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -66,6 +77,7 @@ public sealed class RabbitMqFlightStateConsumer : BackgroundService
             }
             finally
             {
+                // Unacknowledged deliveries return to the queue when the channel closes.
                 DisposeConnection();
             }
         }
@@ -76,33 +88,122 @@ public sealed class RabbitMqFlightStateConsumer : BackgroundService
         _connection = _factory.CreateConnection();
         _channel = _connection.CreateModel();
         DeclareTopology(_channel);
-        _channel.BasicQos(prefetchSize: 0, prefetchCount: 1, global: false);
+        _channel.BasicQos(prefetchSize: 0, prefetchCount: PrefetchCount, global: false);
+        var pending = _pending!;
+        _channel.ModelShutdown += (_, _) => pending.Writer.TryComplete();
 
         var consumer = new EventingBasicConsumer(_channel);
-        consumer.Received += HandleDelivery;
-        _channel.BasicConsume(queue: Queue, autoAck: false, consumer: consumer);
+        // The callback only queues the delivery; all channel calls happen on the
+        // batch loop under _channelLock (IModel is not thread-safe).
+        consumer.Received += (_, delivery) => pending.Writer.TryWrite(
+            new Delivery(delivery.DeliveryTag, delivery.BasicProperties?.MessageId, delivery.Body.ToArray()));
+        lock (_channelLock)
+        {
+            _channel.BasicConsume(queue: Queue, autoAck: false, consumer: consumer);
+        }
     }
 
-    private void HandleDelivery(object? sender, BasicDeliverEventArgs delivery)
+    private async Task ProcessBatchesAsync(System.Threading.Channels.ChannelReader<Delivery> reader, CancellationToken ct)
     {
+        var batch = new List<Delivery>(MaxBatchSize);
+        while (await reader.WaitToReadAsync(ct))
+        {
+            batch.Clear();
+            var deadline = DateTime.UtcNow + BatchWindow;
+            while (batch.Count < MaxBatchSize)
+            {
+                if (reader.TryRead(out var item))
+                {
+                    batch.Add(item);
+                    continue;
+                }
+                var remaining = deadline - DateTime.UtcNow;
+                if (remaining <= TimeSpan.Zero) break;
+                using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                wait.CancelAfter(remaining);
+                try
+                {
+                    if (!await reader.WaitToReadAsync(wait.Token)) break;
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+            if (batch.Count > 0)
+            {
+                await HandleBatchAsync(batch, ct);
+            }
+        }
+        throw new InvalidOperationException("RabbitMQ channel closed");
+    }
+
+    private async Task HandleBatchAsync(List<Delivery> batch, CancellationToken ct)
+    {
+        var valid = new List<(Delivery Delivery, FlightStateQueueEvent Message)>(batch.Count);
+        foreach (var delivery in batch)
+        {
+            try
+            {
+                valid.Add((delivery, Parse(delivery.Body)));
+            }
+            catch (PermanentMessageException ex)
+            {
+                _logger.LogWarning(ex, "Rejecting invalid RabbitMQ message {MessageId} to dead-letter queue", delivery.MessageId);
+                Reject(delivery);
+            }
+        }
+        if (valid.Count == 0) return;
+
+        List<FlightState> committed;
+        List<Delivery> rejected;
         try
         {
-            PersistAsync(delivery.Body.ToArray(), CancellationToken.None).GetAwaiter().GetResult();
-            _channel!.BasicAck(delivery.DeliveryTag, multiple: false);
+            (committed, rejected) = await PersistBatchAsync(valid, ct);
         }
-        catch (PermanentMessageException ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "Rejecting invalid RabbitMQ message {MessageId} to dead-letter queue", delivery.BasicProperties.MessageId);
-            _channel!.BasicReject(delivery.DeliveryTag, requeue: false);
+            _logger.LogError(ex, "Database persistence failed for a batch of {Count} messages; they will be retried", valid.Count);
+            lock (_channelLock)
+            {
+                foreach (var (delivery, _) in valid)
+                    _channel?.BasicNack(delivery.Tag, multiple: false, requeue: true);
+            }
+            return;
         }
-        catch (Exception ex)
+
+        var rejectedTags = rejected.Select(d => d.Tag).ToHashSet();
+        foreach (var delivery in rejected) Reject(delivery);
+        lock (_channelLock)
         {
-            _logger.LogError(ex, "Database persistence failed for RabbitMQ message {MessageId}; message will be retried", delivery.BasicProperties.MessageId);
-            _channel!.BasicNack(delivery.DeliveryTag, multiple: false, requeue: true);
+            foreach (var (delivery, _) in valid)
+                if (!rejectedTags.Contains(delivery.Tag))
+                    _channel?.BasicAck(delivery.Tag, multiple: false);
+        }
+
+        foreach (var state in committed)
+        {
+            try
+            {
+                await _realtimePublisher.PublishCommittedAsync(state, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // The commit already succeeded; clients resync from REST on reconnect.
+                _logger.LogError(ex, "Could not broadcast committed state for {FlightId}; clients must resync", state.FlightId);
+            }
         }
     }
 
-    private async Task PersistAsync(byte[] body, CancellationToken ct)
+    private void Reject(Delivery delivery)
+    {
+        lock (_channelLock)
+        {
+            _channel?.BasicReject(delivery.Tag, requeue: false);
+        }
+    }
+
+    private static FlightStateQueueEvent Parse(byte[] body)
     {
         FlightStateQueueEvent? message;
         try
@@ -113,83 +214,111 @@ public sealed class RabbitMqFlightStateConsumer : BackgroundService
         {
             throw new PermanentMessageException("Message body is not valid JSON.", ex);
         }
-
         Validate(message);
-        var payload = message!.Data!;
+        return message!;
+    }
 
+    /// <summary>
+    /// Persist a batch in one transaction: history points, latest states and
+    /// inbox rows. Returns the latest states to broadcast and the deliveries
+    /// to reject (unknown flights).
+    /// </summary>
+    private async Task<(List<FlightState> Committed, List<Delivery> Rejected)> PersistBatchAsync(
+        List<(Delivery Delivery, FlightStateQueueEvent Message)> items, CancellationToken ct)
+    {
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<FlightIntelligenceDbContext>();
 
-        if (await db.QueueInboxMessages.AnyAsync(x => x.EventId == message.EventId, ct))
-        {
-            return;
-        }
+        var eventIds = items.Select(i => i.Message.EventId).Distinct().ToList();
+        var seen = (await db.QueueInboxMessages
+            .Where(m => eventIds.Contains(m.EventId))
+            .Select(m => m.EventId)
+            .ToListAsync(ct)).ToHashSet();
 
-        if (!await db.Flights.AnyAsync(x => x.FlightId == payload.FlightId, ct))
+        var fresh = new List<(Delivery Delivery, FlightStateQueueEvent Message)>();
+        foreach (var item in items)
         {
-            throw new PermanentMessageException($"Flight '{payload.FlightId}' does not exist.");
+            // Duplicates (already persisted or repeated within the batch) are only acknowledged.
+            if (seen.Add(item.Message.EventId)) fresh.Add(item);
         }
+        if (fresh.Count == 0) return (new List<FlightState>(), new List<Delivery>());
 
-        var state = await db.FlightStates.SingleOrDefaultAsync(x => x.FlightId == payload.FlightId, ct);
-        var shouldBroadcast = false;
-        if (state is null)
-        {
-            state = ToEntity(payload);
-            db.FlightStates.Add(state);
-            shouldBroadcast = true;
-        }
-        else if (payload.TimestampUtc >= state.TimestampUtc)
-        {
-            Apply(state, payload);
-            shouldBroadcast = true;
-        }
+        var flightIds = fresh.Select(i => i.Message.Data!.FlightId).Distinct().ToList();
+        var existingFlights = (await db.Flights
+            .Where(f => flightIds.Contains(f.FlightId))
+            .Select(f => f.FlightId)
+            .ToListAsync(ct)).ToHashSet();
 
-        // Persist every observed point, including late deliveries, atomically with the inbox.
-        if (!await db.FlightTrajectoryPoints.AnyAsync(p =>
-            p.FlightId == payload.FlightId && p.TimestampUtc == payload.TimestampUtc, ct))
+        var rejected = fresh.Where(i => !existingFlights.Contains(i.Message.Data!.FlightId))
+            .Select(i => i.Delivery).ToList();
+        foreach (var r in rejected)
+            _logger.LogWarning("Rejecting message {MessageId}: flight does not exist", r.MessageId);
+        var accepted = fresh.Where(i => existingFlights.Contains(i.Message.Data!.FlightId)).ToList();
+        if (accepted.Count == 0) return (new List<FlightState>(), rejected);
+
+        var acceptedFlights = accepted.Select(i => i.Message.Data!.FlightId).Distinct().ToList();
+        var states = await db.FlightStates
+            .Where(s => acceptedFlights.Contains(s.FlightId))
+            .ToDictionaryAsync(s => s.FlightId, ct);
+
+        var timestamps = accepted.Select(i => i.Message.Data!.TimestampUtc).Distinct().ToList();
+        var existingPoints = (await db.FlightTrajectoryPoints
+            .Where(p => acceptedFlights.Contains(p.FlightId) && timestamps.Contains(p.TimestampUtc))
+            .Select(p => new { p.FlightId, p.TimestampUtc })
+            .ToListAsync(ct))
+            .Select(p => (p.FlightId, p.TimestampUtc.UtcTicks))
+            .ToHashSet();
+
+        var changed = new Dictionary<string, FlightState>();
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (_, message) in accepted.OrderBy(i => i.Message.Data!.TimestampUtc))
         {
-            db.FlightTrajectoryPoints.Add(new FlightTrajectoryPoint
+            var payload = message.Data!;
+            if (!states.TryGetValue(payload.FlightId, out var state))
             {
+                state = ToEntity(payload);
+                db.FlightStates.Add(state);
+                states[payload.FlightId] = state;
+                changed[payload.FlightId] = state;
+            }
+            else if (payload.TimestampUtc >= state.TimestampUtc)
+            {
+                Apply(state, payload);
+                changed[payload.FlightId] = state;
+            }
+
+            // Every observed point is kept, including late deliveries.
+            if (existingPoints.Add((payload.FlightId, payload.TimestampUtc.UtcTicks)))
+            {
+                db.FlightTrajectoryPoints.Add(new FlightTrajectoryPoint
+                {
+                    FlightId = payload.FlightId,
+                    TimestampUtc = payload.TimestampUtc,
+                    Latitude = payload.Latitude,
+                    Longitude = payload.Longitude,
+                    AltitudeFt = payload.AltitudeFt,
+                    GroundSpeedKt = payload.GroundSpeedKt,
+                    VerticalRateFpm = payload.VerticalRateFpm,
+                    TrackDeg = payload.TrackDeg,
+                    AccelerationKtPerSec = payload.AccelerationKtPerSec,
+                    TurnRateDegPerSec = payload.TurnRateDegPerSec,
+                    Phase = payload.Phase.Trim().ToUpperInvariant(),
+                });
+            }
+
+            db.QueueInboxMessages.Add(new QueueInboxMessage
+            {
+                EventId = message.EventId,
+                EventType = message.EventType,
+                ReceivedAtUtc = now,
                 FlightId = payload.FlightId,
                 TimestampUtc = payload.TimestampUtc,
-                Latitude = payload.Latitude,
-                Longitude = payload.Longitude,
-                AltitudeFt = payload.AltitudeFt,
-                GroundSpeedKt = payload.GroundSpeedKt,
-                VerticalRateFpm = payload.VerticalRateFpm,
-                TrackDeg = payload.TrackDeg,
-                AccelerationKtPerSec = payload.AccelerationKtPerSec,
-                TurnRateDegPerSec = payload.TurnRateDegPerSec,
-                Phase = payload.Phase.Trim().ToUpperInvariant(),
             });
         }
 
-        db.QueueInboxMessages.Add(new QueueInboxMessage
-        {
-            EventId = message.EventId,
-            EventType = message.EventType,
-            ReceivedAtUtc = DateTimeOffset.UtcNow,
-            FlightId = payload.FlightId,
-            TimestampUtc = payload.TimestampUtc,
-        });
-
-        // EF Core wraps this unit of work in a transaction for PostgreSQL.
+        // One SaveChanges = one PostgreSQL transaction for the whole batch.
         await db.SaveChangesAsync(ct);
-
-        if (shouldBroadcast)
-        {
-            try
-            {
-                await _realtimePublisher.PublishCommittedAsync(state!, ct);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                // The database commit already succeeded. Requeuing cannot
-                // retry this broadcast: the inbox correctly deduplicates the
-                // event. Clients must refetch the current snapshot on reconnect.
-                _logger.LogError(ex, "Could not broadcast committed state for {FlightId}; clients must resync", state!.FlightId);
-            }
-        }
+        return (changed.Values.ToList(), rejected);
     }
 
     private static void DeclareTopology(IModel channel)

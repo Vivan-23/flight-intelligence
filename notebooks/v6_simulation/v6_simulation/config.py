@@ -108,7 +108,42 @@ INTERNATIONAL_AIRPORT_ROWS = [
     ("YSSY", "Sydney Kingsford Smith", -33.9399, 151.1753, "AU", "Australia/Sydney"),
     ("LFPG", "Paris Charles de Gaulle", 49.0097, 2.5479, "FR", "Europe/Paris"),
     ("EDDF", "Frankfurt", 50.0379, 8.5622, "DE", "Europe/Berlin"),
+    # Added network expansion (appended so earlier route IDs stay stable).
+    ("OKKK", "Kuwait International", 29.2266, 47.9689, "KW", "Asia/Kuwait"),
+    ("OEJN", "Jeddah King Abdulaziz", 21.6796, 39.1565, "SA", "Asia/Riyadh"),
+    ("OERK", "Riyadh King Khalid", 24.9576, 46.6988, "SA", "Asia/Riyadh"),
+    ("OOMS", "Muscat International", 23.5933, 58.2844, "OM", "Asia/Muscat"),
+    ("OBBI", "Bahrain International", 26.2708, 50.6336, "BH", "Asia/Bahrain"),
+    ("VCBI", "Colombo Bandaranaike", 7.1808, 79.8841, "LK", "Asia/Colombo"),
+    ("VNKT", "Kathmandu Tribhuvan", 27.6966, 85.3591, "NP", "Asia/Kathmandu"),
+    ("VGHS", "Dhaka Shahjalal", 23.8433, 90.3978, "BD", "Asia/Dhaka"),
+    ("VRMM", "Male Velana", 4.1918, 73.5291, "MV", "Indian/Maldives"),
+    ("WMKK", "Kuala Lumpur International", 2.7456, 101.7099, "MY", "Asia/Kuala_Lumpur"),
+    ("WIII", "Jakarta Soekarno-Hatta", -6.1256, 106.6559, "ID", "Asia/Jakarta"),
+    ("RKSI", "Seoul Incheon", 37.4602, 126.4407, "KR", "Asia/Seoul"),
+    ("ZSPD", "Shanghai Pudong", 31.1443, 121.8083, "CN", "Asia/Shanghai"),
+    ("EHAM", "Amsterdam Schiphol", 52.3105, 4.7683, "NL", "Europe/Amsterdam"),
+    ("LTFM", "Istanbul", 41.2753, 28.7519, "TR", "Europe/Istanbul"),
+    ("KSFO", "San Francisco", 37.6213, -122.3790, "US", "America/Los_Angeles"),
+    ("CYYZ", "Toronto Pearson", 43.6777, -79.6248, "CA", "America/Toronto"),
+    ("HKJK", "Nairobi Jomo Kenyatta", -1.3192, 36.9278, "KE", "Africa/Nairobi"),
 ]
+# Original international airports keep their first hub (alternating VABB/VIDP);
+# every airport below also gets these India links. Every international route
+# has an Indian endpoint: no foreign-to-foreign services are simulated.
+INTERNATIONAL_LINKS = {
+    "OMDB": ["VOCI", "VOHS"], "WSSS": ["VOMM"], "EGLL": ["VOBL"],
+    "KJFK": ["VABB"], "OTHH": ["VOCI"], "OMAA": ["VOCL"],
+    "VTBS": ["VECC"], "VHHH": ["VOMM"], "RJTT": ["VIDP"],
+    "YSSY": ["VOBL"], "LFPG": ["VIDP"], "EDDF": ["VOBL"],
+    "OKKK": ["VOCI", "VABB"], "OEJN": ["VOHS", "VOCL"], "OERK": ["VIDP", "VOCI"],
+    "OOMS": ["VOTV", "VOCI"], "OBBI": ["VOCI", "VOCL"], "VCBI": ["VOMM", "VOBL"],
+    "VNKT": ["VIDP", "VECC"], "VGHS": ["VECC", "VIDP"], "VRMM": ["VOTV", "VOBL"],
+    "WMKK": ["VOMM", "VOBL"], "WIII": ["VABB", "VIDP"], "RKSI": ["VIDP", "VABB"],
+    "ZSPD": ["VIDP", "VABB"], "EHAM": ["VIDP", "VABB"], "LTFM": ["VIDP", "VABB"],
+    "KSFO": ["VOBL", "VIDP"], "CYYZ": ["VIDP", "VABB"], "HKJK": ["VABB", "VIDP"],
+}
+ORIGINAL_INTERNATIONAL_COUNT = 12
 for _code, _name, _lat, _lon, _country, _timezone in INTERNATIONAL_AIRPORT_ROWS:
     AIRPORTS[_code] = Airport(_code, _name, _lat, _lon, _country, 20, _timezone)
 
@@ -156,9 +191,13 @@ for _airport in AIRPORT_ROWS:
 
 # International connections always have one Indian endpoint. Append to keep
 # existing domestic route identifiers stable.
-for _i, (_code, *_rest) in enumerate(INTERNATIONAL_AIRPORT_ROWS):
+for _i, (_code, *_rest) in enumerate(INTERNATIONAL_AIRPORT_ROWS[:ORIGINAL_INTERNATIONAL_COUNT]):
     _hub = "VABB" if _i % 2 == 0 else "VIDP"
     ROUTE_PAIRS.extend([(_hub, _code), (_code, _hub)])
+for _code, *_rest in INTERNATIONAL_AIRPORT_ROWS:
+    for _hub in INTERNATIONAL_LINKS.get(_code, []):
+        if (_hub, _code) not in ROUTE_PAIRS:
+            ROUTE_PAIRS.extend([(_hub, _code), (_code, _hub)])
 
 def _haversine(a, b):
     import math

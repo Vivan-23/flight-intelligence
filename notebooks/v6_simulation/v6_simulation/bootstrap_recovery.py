@@ -1,6 +1,6 @@
 """One-time, approximate migration of a pre-checkpoint run from PostgreSQL.
 
-Telemetry is rounded in the database; TabPFN caches and random state were not
+Telemetry is rounded in the database; random state was not
 stored and are regenerated. Refuse migration if a complete consistent tick or
 required rolling history cannot be established.
 """
@@ -47,7 +47,7 @@ def build_snapshot(data,signature):
   number=int.from_bytes(hashlib.sha256(fid.encode()).digest()[:4],'big') if changed else seed_numbers[fid]
   seed=make_v5_seed(updated,seed=number)
   flights.append(updated);histories[fid]=seed
-  v5_states[fid]=SimpleNamespace(window=seed[FEATURES].to_numpy(dtype=np.float32,copy=True),timestamp=seed.iloc[-1]['timestamp_utc'],step=0,reached=False,tabpfn_cache={'last_step':None,'prediction':None},last_output=None)
+  v5_states[fid]=SimpleNamespace(window=seed[FEATURES].to_numpy(dtype=np.float32,copy=True),timestamp=seed.iloc[-1]['timestamp_utc'],step=0,reached=False,last_output=None)
  engine=ScheduledRealtimeEngine(flights,histories,lambda *_:None,start_time=cutoff,simulation_step_seconds=10)
  latest=data['states'];windows=data['history'];completed=set()
  for flight in flights:

@@ -150,7 +150,6 @@ def main():
     	on_result=on_result,
     	on_error=on_error,
     	max_steps=3000,
-    	tabpfn_interval=75,
 	)
 
     elapsed = time.perf_counter() - start
