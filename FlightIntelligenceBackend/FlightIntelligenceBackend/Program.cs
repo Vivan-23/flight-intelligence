@@ -94,6 +94,9 @@ using (var scope = app.Services.CreateScope())
             simulation_time timestamptz NOT NULL, heartbeat_at timestamptz NOT NULL
         );
         ALTER TABLE simulation_control_worker ADD COLUMN IF NOT EXISTS flight_prefix text NOT NULL DEFAULT '';
+        ALTER TABLE simulation_control_worker ADD COLUMN IF NOT EXISTS traffic_min integer;
+        ALTER TABLE simulation_control_worker ADD COLUMN IF NOT EXISTS traffic_max integer;
+        ALTER TABLE simulation_control_worker ADD COLUMN IF NOT EXISTS airborne integer;
         CREATE TABLE IF NOT EXISTS simulation_control_runs (
             run_id uuid PRIMARY KEY, flight_prefix text NOT NULL,
             started_simulation timestamptz NOT NULL, started_at timestamptz NOT NULL DEFAULT now()

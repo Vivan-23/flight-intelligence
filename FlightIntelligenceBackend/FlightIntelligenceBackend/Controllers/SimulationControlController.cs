@@ -18,7 +18,11 @@ public sealed class SimulationControlController : ControllerBase
     private readonly IServiceProvider _services;
     public SimulationControlController(FlightIntelligenceDbContext db, IServiceProvider services) { _db = db; _services = services; }
 
-    public sealed record Heartbeat(Guid RunId, string QueueName, DateTimeOffset SimulationTime, string? FlightPrefix);
+    public sealed record Heartbeat(Guid RunId, string QueueName, DateTimeOffset SimulationTime, string? FlightPrefix,
+        int? TrafficMin = null, int? TrafficMax = null, int? Airborne = null);
+    public sealed record FlightTimeChange(string FlightId, string Status, DateTimeOffset Departure, DateTimeOffset Arrival, int DelayMinutes);
+    public sealed record FlightTimes(Guid RunId, List<FlightTimeChange> Changes);
+    public const int MaxTrafficTarget = 300;
     public sealed record ControlRequest(string Kind, JsonElement Payload);
     public sealed record Result(Guid RunId, string Status, string? Message);
 
@@ -27,10 +31,11 @@ public sealed class SimulationControlController : ControllerBase
     {
         if (heartbeat.FlightPrefix?.Length > 12 || heartbeat.RunId == Guid.Empty || heartbeat.QueueName != $"simulation.commands.{heartbeat.RunId:N}" || heartbeat.SimulationTime == default) return BadRequest();
         var changed = await _db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO simulation_control_worker(singleton,run_id,queue_name,simulation_time,heartbeat_at,flight_prefix)
-            VALUES(true,{heartbeat.RunId},{heartbeat.QueueName},{heartbeat.SimulationTime.ToUniversalTime()},now(),{heartbeat.FlightPrefix ?? ""})
+            INSERT INTO simulation_control_worker(singleton,run_id,queue_name,simulation_time,heartbeat_at,flight_prefix,traffic_min,traffic_max,airborne)
+            VALUES(true,{heartbeat.RunId},{heartbeat.QueueName},{heartbeat.SimulationTime.ToUniversalTime()},now(),{heartbeat.FlightPrefix ?? ""},{heartbeat.TrafficMin},{heartbeat.TrafficMax},{heartbeat.Airborne})
             ON CONFLICT(singleton) DO UPDATE SET run_id=EXCLUDED.run_id, queue_name=EXCLUDED.queue_name,
-                simulation_time=EXCLUDED.simulation_time, heartbeat_at=now(), flight_prefix=EXCLUDED.flight_prefix
+                simulation_time=EXCLUDED.simulation_time, heartbeat_at=now(), flight_prefix=EXCLUDED.flight_prefix,
+                traffic_min=EXCLUDED.traffic_min, traffic_max=EXCLUDED.traffic_max, airborne=EXCLUDED.airborne
             WHERE simulation_control_worker.run_id=EXCLUDED.run_id OR simulation_control_worker.heartbeat_at < now() - interval '3 minutes'
             """, ct);
         if (changed != 1) return Conflict(new { message="Another control-enabled simulation currently owns the worker lease." });
@@ -108,11 +113,14 @@ public sealed class SimulationControlController : ControllerBase
     public async Task<IActionResult> Status(CancellationToken ct)
     {
         await using var conn = new NpgsqlConnection(_db.Database.GetConnectionString()); await conn.OpenAsync(ct);
-        await using var cmd = new NpgsqlCommand("SELECT run_id,simulation_time,heartbeat_at,flight_prefix FROM simulation_control_worker WHERE singleton=true",conn);
+        await using var cmd = new NpgsqlCommand("SELECT run_id,simulation_time,heartbeat_at,flight_prefix,traffic_min,traffic_max,airborne FROM simulation_control_worker WHERE singleton=true",conn);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return Ok(new { online = false });
         var heartbeat = reader.GetFieldValue<DateTime>(2);
-        return Ok(new { online = DateTime.UtcNow - heartbeat < TimeSpan.FromMinutes(3), runId = reader.GetGuid(0), simulationTime = reader.GetFieldValue<DateTime>(1), heartbeatAt = heartbeat, flightPrefix = reader.GetString(3) });
+        return Ok(new { online = DateTime.UtcNow - heartbeat < TimeSpan.FromMinutes(3), runId = reader.GetGuid(0), simulationTime = reader.GetFieldValue<DateTime>(1), heartbeatAt = heartbeat, flightPrefix = reader.GetString(3),
+            trafficMin = reader.IsDBNull(4) ? (int?)null : reader.GetInt32(4),
+            trafficMax = reader.IsDBNull(5) ? (int?)null : reader.GetInt32(5),
+            airborne = reader.IsDBNull(6) ? (int?)null : reader.GetInt32(6) });
     }
 
     [HttpGet("commands")]
@@ -126,10 +134,47 @@ public sealed class SimulationControlController : ControllerBase
         return Ok(results);
     }
 
+    /// <summary>Persist worker-made timing changes (traffic ground holds) for the current run.</summary>
+    [HttpPost("worker/flight-times")]
+    public async Task<IActionResult> WorkerFlightTimes([FromBody] FlightTimes request, CancellationToken ct)
+    {
+        if (request.RunId == Guid.Empty || request.Changes is null || request.Changes.Count is 0 or > 500) return BadRequest();
+        await using (var lease = new NpgsqlCommand("SELECT flight_prefix FROM simulation_control_worker WHERE singleton=true AND run_id=@run", new NpgsqlConnection(_db.Database.GetConnectionString())))
+        {
+            await lease.Connection!.OpenAsync(ct);
+            lease.Parameters.AddWithValue("run", request.RunId);
+            var prefix = await lease.ExecuteScalarAsync(ct) as string;
+            await lease.Connection.CloseAsync();
+            if (prefix is null) return Conflict(new { message="Run does not own the worker lease." });
+            if (prefix.Length > 0 && request.Changes.Any(c => !c.FlightId.StartsWith(prefix + "-"))) return BadRequest(new { message="Change outside the current run." });
+        }
+        var ids = request.Changes.Select(c => c.FlightId).Distinct().ToList();
+        var flights = await _db.Flights.Where(f => ids.Contains(f.FlightId)).ToDictionaryAsync(f => f.FlightId, ct);
+        foreach (var change in request.Changes)
+        {
+            if (!flights.TryGetValue(change.FlightId, out var flight)) continue;
+            flight.Status = change.Status;
+            flight.ActualDepartureUtc = change.Departure.ToUniversalTime();
+            flight.ActualArrivalUtc = change.Arrival.ToUniversalTime();
+            flight.DelayMinutes = change.DelayMinutes;
+        }
+        await _db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
     [HttpPost("commands")]
     public async Task<IActionResult> Submit([FromBody] ControlRequest request, CancellationToken ct)
     {
-        if (request.Kind is not ("add_flight" or "delay_flight" or "cancel_flight" or "airport_weather") || request.Payload.ValueKind != JsonValueKind.Object) return BadRequest(new { message="Unsupported command or invalid payload." });
+        if (request.Kind is not ("add_flight" or "delay_flight" or "cancel_flight" or "airport_weather" or "set_traffic_range") || request.Payload.ValueKind != JsonValueKind.Object) return BadRequest(new { message="Unsupported command or invalid payload." });
+        if (request.Kind == "set_traffic_range")
+        {
+            var p = request.Payload;
+            bool enabled = !p.TryGetProperty("enabled", out var e) || e.ValueKind != JsonValueKind.False;
+            if (enabled && (!p.TryGetProperty("min", out var lo) || !lo.TryGetInt32(out var min) ||
+                            !p.TryGetProperty("max", out var hi) || !hi.TryGetInt32(out var max) ||
+                            min < 0 || max < 1 || min > max || max > MaxTrafficTarget))
+                return BadRequest(new { message=$"Airborne range must satisfy 0 <= min <= max <= {MaxTrafficTarget}." });
+        }
         var factory = _services.GetService<ConnectionFactory>();
         if (factory is null) return StatusCode(503,new { message="Command broker unavailable." });
         await using var conn = new NpgsqlConnection(_db.Database.GetConnectionString()); await conn.OpenAsync(ct);

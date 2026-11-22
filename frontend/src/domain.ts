@@ -39,6 +39,15 @@ export function flightStatus(f: FlightView, now: number) {
   if (now >= arrival) return "Delayed";
   return "Active";
 }
+/**
+ * Only aircraft that are actually flying are drawn on the map. Landed,
+ * cancelled and stale flights keep their last stored position (it is where
+ * they finished), which would otherwise pile up as parked icons on the final
+ * approach to busy airports. History mode draws recorded positions instead.
+ */
+export function isDrawnOnMap(f: FlightView, now: number) {
+  return Boolean(f.state) && ["Active", "Delayed"].includes(flightStatus(f, now));
+}
 export function motion(f: FlightView) {
   if (!f.state) return "No position";
   const rate = f.state.verticalRateFpm;
@@ -68,6 +77,10 @@ const AIRPORT_REGIONS: Record<string, Exclude<AirportGroup, 'domestic' | 'intern
  VIDP:'north',VIJP:'north',VILK:'north',VIST:'north',VISM:'north',VIBY:'north',VIAR:'north',VISR:'north',VEBN:'north',VIAL:'north',
  VOBL:'south',VOHS:'south',VOMM:'south',VOTV:'south',VOML:'south',VOCI:'south',VOCL:'south',VOTR:'south',VABM:'south',VOBZ:'south',VOPC:'south',VOPB:'south',
  VECC:'east',VEBS:'east',VEPT:'east',VEGT:'east',VEGY:'east',VEDH:'east',VEPU:'east',VARP:'east',VABI:'east',VEAP:'east',VERC:'east',VEDO:'east',VEJH:'east',VEBD:'east',VEIM:'east',VEAT:'east',
+ VIDN:'north',VILH:'north',VIJU:'north',VICG:'north',VIJO:'north',VIGR:'north',VAJB:'north',
+ VOTP:'south',VOMD:'south',VOCB:'south',VOHB:'south',VOVZ:'south',
+ VASU:'west',VAUD:'west',VAKP:'west',VANP:'west',
+ VEMN:'east',VEBI:'east',
  VABB:'west',VAAH:'west',VOGO:'west',VAPO:'west',VABO:'west',VAID:'west',VAAU:'west',
 };
 export function airportCountryGroup(airport?: Airport): 'domestic' | 'international' | null {

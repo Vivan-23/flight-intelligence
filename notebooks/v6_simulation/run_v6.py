@@ -262,12 +262,16 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
                 signature=checkpoint_signature, run_id=str(control.run_id) if control else None,
                 pending_snapshot=pending_snapshot)
             snapshot["pending_arrivals"] = list(pending_arrivals)
+            snapshot["traffic_range"] = control.traffic.range if control else None
             size = save_atomic(checkpoint_path, snapshot)
             print(f"Checkpoint saved at tick {engine.tick_number}: "
                   f"{size / 1e6:.1f} MB in {time.perf_counter() - started:.2f}s", flush=True)
     if queue_publisher is not None:
         from v6_simulation.control_agent import ControlAgent, RecoveryBlocked
         control = ControlAgent(args.rabbitmq_url, args.backend_url, engine, predictor, publisher, state_type, make_v5_seed, weekly_events, args.run_prefix, run_id=resumed.get("run_id") if resumed else None, checkpoint_callback=save_checkpoint if checkpoint_path else None)
+        if resumed and resumed.get("traffic_range"):
+            control.traffic.range = tuple(resumed["traffic_range"])
+            print(f"Restored airborne traffic target {control.traffic.range}", flush=True)
         print(f"Simulation controls ready for run {control.run_id}", flush=True)
 
     if checkpoint_path and queue_publisher is None:
@@ -288,8 +292,17 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
     )
     print("Press Ctrl+C to stop a continuous run.")
     ticks = 0
+    # On-demand profiling: create <checkpoint dir>/profile.flag and the worker
+    # profiles the next 60 ticks, logs the top functions and removes the flag.
+    profile_flag = Path(checkpoint_path).parent / "profile.flag" if checkpoint_path else None
+    profiler, profile_left = None, 0
     try:
         while args.realtime_ticks == 0 or ticks < args.realtime_ticks:
+            if profiler is None and profile_flag is not None and profile_flag.exists():
+                import cProfile
+                profiler, profile_left = cProfile.Profile(), 60
+                print("Profiling the next 60 ticks...", flush=True)
+                profiler.enable()
             started = time.perf_counter()
             phase_times = {}
             mark = time.perf_counter()
@@ -297,6 +310,9 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
                 try: control.poll()
                 except RecoveryBlocked: raise
                 except Exception as exc: print(f"Simulation controls temporarily unavailable: {exc}", flush=True)
+            if control is not None:
+                try: control.traffic.regulate()
+                except Exception as exc: print(f"Traffic regulation skipped: {exc}", flush=True)
             phase_times["controls"] = time.perf_counter() - mark
             predictor.timing.clear()
             mark = time.perf_counter()
@@ -351,6 +367,19 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
                     f"checkpoint={phase_times['checkpoint']:.3f}",
                     flush=True,
                 )
+            if profiler is not None:
+                profile_left -= 1
+                if profile_left <= 0:
+                    import io, pstats
+                    profiler.disable()
+                    report = io.StringIO()
+                    pstats.Stats(profiler, stream=report).sort_stats("tottime").print_stats(25)
+                    print(report.getvalue(), flush=True)
+                    profiler = None
+                    try:
+                        profile_flag.unlink()
+                    except OSError:
+                        pass
             remaining = args.wall_tick_seconds - (time.perf_counter() - started)
             if remaining > 0:
                 time.sleep(remaining)

@@ -18,6 +18,7 @@ from .scheduler import _duration_minutes
 from .schemas import FlightInstance
 from .route_capacity import reserve_departure
 from .config import _haversine
+from .traffic_control import TrafficRegulator, validate_range
 
 AIRLINES = {"AI", "6E", "UK", "IX", "SG"}
 WEATHER = {"THUNDERSTORM", "HEAVY_RAIN", "FOG", "HIGH_WIND"}
@@ -34,6 +35,7 @@ class ControlAgent:
         self.predictor=predictor; self.publisher=publisher; self.state_type=state_type; self.seed_builder=seed_builder; self.flight_prefix=flight_prefix
         self.run_id=uuid.UUID(str(run_id)) if run_id else uuid.uuid4(); self.checkpoint_callback=checkpoint_callback; self.queue=f"simulation.commands.{self.run_id.hex}"
         self.connection=None; self.channel=None; self.results={}; self.session=requests.Session()
+        self.traffic=TrafficRegulator(self)
         self._connect()
         # Register international airports so they are selectable in the UI.
         for code, *_ in INTERNATIONAL_AIRPORT_ROWS: self.publisher._ensure_airport(code)
@@ -61,12 +63,28 @@ class ControlAgent:
         self.channel=self.connection.channel()
         self.channel.queue_declare(queue=self.queue,durable=True,arguments={"x-expires":86400000})
 
+    def _post(self, path, body):
+        response=self.session.post(self.backend+path,json=body,timeout=10)
+        response.raise_for_status()
+
+    def _set_traffic_range(self, data):
+        try:
+            self.traffic.range=validate_range(data)
+        except ValueError as exc:
+            raise RejectedCommand(str(exc)) from exc
+        if self.traffic.range is None:
+            return "Airborne traffic regulation turned off."
+        low,high=self.traffic.range
+        return f"Airborne traffic target set to {low}–{high} aircraft (currently {self.traffic.airborne})."
+
     def _put(self, path, body):
         response=self.session.put(self.backend+path,json=body,timeout=10)
         response.raise_for_status()
 
     def heartbeat(self):
-        response=requests.post(self.backend+"/api/simulation-control/worker",json={"runId":str(self.run_id),"queueName":self.queue,"simulationTime":self.engine.now.isoformat(),"flightPrefix":self.flight_prefix},timeout=5)
+        response=requests.post(self.backend+"/api/simulation-control/worker",json={"runId":str(self.run_id),"queueName":self.queue,"simulationTime":self.engine.now.isoformat(),"flightPrefix":self.flight_prefix,
+            "trafficMin":self.traffic.range[0] if self.traffic.range else None,"trafficMax":self.traffic.range[1] if self.traffic.range else None,
+            "airborne":self.traffic.airborne},timeout=5)
         response.raise_for_status()
 
     def _seed(self, flight):
@@ -171,6 +189,11 @@ class ControlAgent:
                     status,message,completed_in_db=self.results[cid]
                 else:
                     claim=self.session.put(self.backend+f"/api/simulation-control/commands/{cid}/claim/{self.run_id}",timeout=10)
+                    if claim.status_code == 409 and command.get("kind")=="set_traffic_range":
+                        self._set_traffic_range(command.get("payload") or {})
+                        if self.checkpoint_callback:self.checkpoint_callback()
+                        self.channel.basic_ack(method.delivery_tag)
+                        continue
                     if claim.status_code == 409:
                         kind=command["kind"]; data=command.get("payload")
                         recovered=self._recover_applied_changes(cid)
@@ -195,6 +218,7 @@ class ControlAgent:
                     if not isinstance(data,dict): raise RejectedCommand("Command payload must be an object.")
                     if kind=="add_flight": message=self._new_flight(cid,data); completed_in_db=False
                     elif kind in {"delay_flight","cancel_flight","airport_weather"}: message=self._changes(cid,kind,data); completed_in_db=True
+                    elif kind=="set_traffic_range": message=self._set_traffic_range(data); completed_in_db=False
                     else: raise RejectedCommand("Unsupported command.")
                     status="APPLIED";self.results[cid]=(status,message,completed_in_db)
                 if not completed_in_db:

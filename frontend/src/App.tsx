@@ -6,7 +6,7 @@ import {FlightDetailPage} from './FlightDetailPage';
 import {SimulationControlPanel} from './SimulationControlPanel';
 import {HistoryPanel} from './HistoryPanel';
 import {FlightFilters} from './FlightFilters';
-import {emptyFilters,flightStatus,matchesFilters} from './domain';
+import {emptyFilters,flightStatus,isDrawnOnMap,matchesFilters} from './domain';
 import {formatDate,formatIst} from './formatters';
 import {useSimulationClock} from './simulationClock';
 import './styles.css';
@@ -28,7 +28,7 @@ function LiveMap(){
  const sim=historyStates ? loadedHistoryTime : (clockTime||newestObservation);
  useEffect(()=>{setHistoryStates(null);setHistoryOpen(false);setSelected(null)},[prefix]);
  const active=views.filter(f=>["Active","Delayed"].includes(flightStatus(f,sim)));
- const visible=views.filter(f=>matchesFilters(f,filters,sim,airports)&&Boolean(f.state));
+ const visible=views.filter(f=>matchesFilters(f,filters,sim,airports)&&(historyStates?Boolean(f.state):isDrawnOnMap(f,sim)));
  if(loading)return <main className="app-shell"><h1>Flight Intelligence</h1><p role="status">Connecting to live operations…</p></main>;
  return <main className="map-page">
  <FlightMap liveConnected={status==='connected'} historyTime={historyStates ? sim : undefined} scheduleFlights={views} flights={visible} airports={airports} selectedId={selected} onSelect={setSelected} simulationTime={sim} filtersContent={<details className="sidebar-filters"><summary>Filter flights</summary><FlightFilters value={filters} onChange={setFilters} flights={views} airports={airports}/></details>} fullPage />

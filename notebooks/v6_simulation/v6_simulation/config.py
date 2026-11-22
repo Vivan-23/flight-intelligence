@@ -85,7 +85,36 @@ AIRPORT_ROWS = [
     ("VEIM","Imphal",24.7600,93.8967,8),
     ("VEAT","Agartala",23.890667,91.239333,8),
     ("VOPB","Port Blair",11.6412,92.7297,8),
+    # Network expansion: regional airports with point-to-point links
+    # (appended so earlier route IDs stay stable).
+    ("VOTP","Tirupati",13.6325,79.5433,7),
+    ("VAJB","Jabalpur",23.1778,80.0520,6),
+    ("VANP","Nagpur",21.0922,79.0472,12),
+    ("VASU","Surat",21.1141,72.7418,8),
+    ("VAUD","Udaipur",24.6177,73.8961,8),
+    ("VIJO","Jodhpur",26.2511,73.0489,7),
+    ("VIDN","Dehradun",30.1897,78.1803,8),
+    ("VILH","Leh",34.1359,77.5465,6),
+    ("VIJU","Jammu",32.6891,74.8374,8),
+    ("VICG","Chandigarh",30.6735,76.7885,10),
+    ("VAKP","Kolhapur",16.6647,74.2894,5),
+    ("VOMD","Madurai",9.8345,78.0934,8),
+    ("VOCB","Coimbatore",11.0300,77.0434,10),
+    ("VOHB","Hubballi",15.3617,75.0849,6),
+    ("VOVZ","Visakhapatnam",17.7212,83.2245,10),
+    ("VEMN","Dibrugarh",27.4839,95.0169,6),
+    ("VEBI","Shillong",25.7036,91.9787,5),
+    ("VIGR","Gwalior",26.2933,78.2278,6),
 ]
+# Links for the regional expansion: one hub plus nearby cities, both directions.
+REGIONAL_LINKS = {
+    "VOTP": ["VOHS", "VOBL"], "VAJB": ["VIDP", "VANP"], "VANP": ["VABB", "VOHS", "VECC"],
+    "VASU": ["VIDP", "VOBL"], "VAUD": ["VIDP", "VAAH", "VABB"], "VIJO": ["VABB", "VIJP"],
+    "VIDN": ["VIDP", "VILK"], "VILH": ["VIDP", "VISR"], "VIJU": ["VIDP", "VIAR"],
+    "VICG": ["VIDP", "VABB", "VOBL"], "VAKP": ["VOBL", "VOHS"], "VOMD": ["VOMM", "VOBL"],
+    "VOCB": ["VOMM", "VABB"], "VOHB": ["VOBL", "VABB"], "VOVZ": ["VOHS", "VECC", "VOMM"],
+    "VEMN": ["VECC", "VEGT"], "VEBI": ["VECC", "VIDP"], "VIGR": ["VIDP", "VABB"],
+}
 
 AIRPORTS: Dict[str, Airport] = {
     icao: Airport(icao, name, lat, lon, "IN", cap)
@@ -194,6 +223,10 @@ for _airport in AIRPORT_ROWS:
 for _i, (_code, *_rest) in enumerate(INTERNATIONAL_AIRPORT_ROWS[:ORIGINAL_INTERNATIONAL_COUNT]):
     _hub = "VABB" if _i % 2 == 0 else "VIDP"
     ROUTE_PAIRS.extend([(_hub, _code), (_code, _hub)])
+for _code, _links in REGIONAL_LINKS.items():
+    for _other in _links:
+        if (_other, _code) not in ROUTE_PAIRS:
+            ROUTE_PAIRS.extend([(_other, _code), (_code, _other)])
 for _code, *_rest in INTERNATIONAL_AIRPORT_ROWS:
     for _hub in INTERNATIONAL_LINKS.get(_code, []):
         if (_hub, _code) not in ROUTE_PAIRS:

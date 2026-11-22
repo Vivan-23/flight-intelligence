@@ -1623,3 +1623,13 @@ td a:hover,
   display: flex;
   margin-left: 0.5rem;
 }
+
+.traffic-card{margin-bottom:12px}
+.traffic-card h2{margin:0 0 4px;font-size:14px}
+.traffic-now{margin:0 0 8px;font-size:13px;color:#d4d4d8}
+.traffic-now strong{font-size:18px;color:#fafafa}
+.traffic-ok{color:#4ade80}
+.traffic-adjusting{color:#fbbf24}
+.traffic-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.traffic-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;width:110px}
+.traffic-card small{display:block;margin-top:6px;color:#a1a1aa}

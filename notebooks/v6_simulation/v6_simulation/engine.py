@@ -50,6 +50,13 @@ V5Predictor = Callable[
 # ---------------------------------------------------------------------------
 
 def _utc(value: Any) -> datetime:
+    # Fast path: plain datetimes (the engine's own values) need no pandas.
+    if type(value) is datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        if value.utcoffset() == timedelta(0):
+            return value
+        return value.astimezone(timezone.utc)
     ts = pd.Timestamp(value)
 
     if ts.tzinfo is None:
@@ -146,12 +153,17 @@ class RecursiveFlightState:
         self.seed_end = _utc(self.history.iloc[-1]["timestamp_utc"])
 
     def materialize(self) -> pd.DataFrame:
-        """Merge fast-path rows into ``history`` (keeps the newest rows)."""
+        """Merge fast-path rows into ``history`` (keeps the newest rows).
+
+        Called only when a DataFrame is actually needed (checkpoints), so the
+        per-tick fast path never builds pandas objects.
+        """
         if self.pending_rows:
-            fresh = pd.DataFrame(self.pending_rows)
+            fresh = pd.DataFrame(self.pending_rows[-self.history_rows:])
             fresh["timestamp_utc"] = pd.to_datetime(fresh["timestamp_utc"], utc=True)
+            frames = [fresh] if len(fresh) >= self.history_rows else [self.history, fresh]
             self.history = (
-                pd.concat([self.history, fresh], ignore_index=True)
+                pd.concat(frames, ignore_index=True)
                 .tail(self.history_rows)
                 .reset_index(drop=True)
             )
@@ -171,8 +183,9 @@ class RecursiveFlightState:
         row.setdefault("trajectory_id", self.flight.flight_id)
         row.setdefault("destination_icao", self.flight.destination)
         self.pending_rows.append(row)
-        if len(self.pending_rows) >= self.history_rows:
-            self.materialize()
+        # Bound memory without touching pandas: only the newest rows matter.
+        if len(self.pending_rows) > 2 * self.history_rows:
+            del self.pending_rows[:-self.history_rows]
         self.now = timestamp
         return self._api_point(row)
     # ------------------------------------------------------------------

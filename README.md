@@ -1,69 +1,74 @@
 # Flight Intelligence
 
-Flight Intelligence simulates scheduled airline traffic and displays it on a live map. Select an aircraft to inspect its altitude, speed and recorded path, or replay a point in the simulation's history. The timetable, disruptions and aircraft positions are synthetic. All simulation times are UTC.
+A simulated India-centred air traffic system. A Python worker generates aircraft trajectories with a GRU and a gradient-boosting model, a .NET API stores them in PostgreSQL, and a React map shows the traffic live. All schedules, disruptions and positions are synthetic.
 
-## Download
+## Model
 
-On the GitHub repository page, select **Code** and **Download ZIP**, then extract the archive. For a Git checkout, copy the HTTPS address from the same menu and use it with `git clone`. Open a terminal in the directory containing `docker-compose.yml`.
+Each aircraft is advanced every 10 simulated seconds (the clock runs at 10x real time).
 
-## Try the scheduler
+- **GRU** (PyTorch, 2 layers, 256 hidden units) reads the last 30 states of a flight and predicts its next state. Inputs are latitude, longitude, altitude, ground speed, vertical rate, acceleration, turn rate and track (as sine and cosine). The live 10 s history is resampled to the 20 s spacing the GRU was trained on.
+- **HistGradientBoosting** (scikit-learn, one model per control) predicts the next vertical rate, acceleration and turn rate from the current state plus distance and bearing to the destination.
+- The two are blended (GRU 60%, HGB 40%) into a proposed vertical rate, acceleration and turn rate.
 
-With Python 3.12, run these commands from the repository root. This example builds and validates a week of flights using only the Python standard library.
+The models do not fly the aircraft directly. A guidance layer computes a nominal control from the destination, a cruise and descent profile, a 3-degree glide path and a speed plan. The learned controls may shift that nominal control by a bounded amount, which shrinks to zero near the airport. Controls are smoothed and rate-limited, then speed, altitude, heading and position are integrated with physical limits. This keeps every flight smooth and guarantees it reaches its destination.
+
+Inference is batched: one GPU call for the GRU and one HGB call per control cover all airborne aircraft each tick.
+
+Training data is synthetic (`data/gold/synthetic/`), so the models reproduce generated behaviour, not real flights.
+
+## Simulation
+
+- 75 airports (45 Indian, 30 international) and 231 directed routes. Every international route has an Indian endpoint.
+- A weekly schedule with delays, cancellations, weather and operational events.
+- Capacity rules: 10 minutes between departures on the same route, and at most 200 planned airborne flights (extra demand waits on the ground).
+- Live controls: add, delay or cancel flights, apply airport weather, or set a target range of airborne aircraft.
+- Checkpoints every 60 ticks; the worker resumes from the last checkpoint after a restart.
+
+## RabbitMQ and SignalR
+
+- **RabbitMQ** carries flight states from the worker to the API. Each tick is published in one transaction. The API consumes in batches of up to 500 and writes them to PostgreSQL in one transaction, deduplicating by event ID. Invalid messages go to a dead-letter queue. A second, per-run queue carries control commands from the API to the worker.
+- **SignalR** pushes each newly stored state from the API to the browser, so the map updates without polling.
+
+## Stack
+
+| Part | Technology |
+|---|---|
+| Worker | Python 3.12, PyTorch (CUDA), scikit-learn, pandas, pika |
+| Backend | ASP.NET Core (.NET 10), Entity Framework Core, Npgsql, RabbitMQ.Client, SignalR |
+| Database | PostgreSQL 16 |
+| Broker | RabbitMQ 3.13 |
+| Frontend | React 19, TypeScript, Vite, Leaflet, SignalR client, Tailwind CSS |
+| Deployment | Docker Compose (5 services) |
+
+## Setup
+
+Requirements: Docker with Compose v2, an NVIDIA GPU with a CUDA 12.8-compatible driver available to Docker, and about 15 GB of free disk space.
+
+1. Place the model and data:
+   - `models/trajectory_gru_best.pt`
+   - `data/gold/synthetic/train.parquet`, `validation.parquet`, `test.parquet`
+2. Create the environment file (optional overrides for database and broker passwords):
+   ```sh
+   cp .env.example .env
+   ```
+3. Build and start:
+   ```sh
+   docker compose up -d --build
+   ```
+4. Open:
+   - Map: http://localhost:5173
+   - API reference: http://localhost:8080/swagger
+   - RabbitMQ: http://localhost:15672
+
+The first start takes a few minutes while the worker scans the training data and fits HGB. Later starts use a cache and resume from the checkpoint.
+
+Stop with `docker compose stop` and resume with `docker compose start`. `docker compose down -v` deletes the database and the checkpoint.
+
+## Tests
+
+From the repository root:
 
 ```sh
-cd notebooks/v6_simulation
-python -c "from v6_simulation import build_base_week, validate_schedule; flights = build_base_week('2026-12-07'); print(len(flights), validate_schedule(flights, week=1).ok)"
-cd ../..
+(cd notebooks/v6_simulation && python -m unittest discover -s tests)
+(cd frontend && npm test)
 ```
-
-Expected output is `1204 True`. To see aircraft move in the browser, run the full application below.
-
-## Run the live map
-
-1. **Install the prerequisites.** Use Docker with Linux containers and Compose v2 with GPU support. The simulation image uses CUDA 12.8 and requires a compatible NVIDIA GPU and driver accessible to Docker. Allow room for the worker image (about 12 GB unpacked in the reference build), its dependencies and the database. Internet access is required for the first build and model download.
-
-2. **Prepare the trajectory data.** The worker needs the GRU checkpoint at `models/trajectory_gru_best.pt` and three compatible files named `train.parquet`, `validation.parquet` and `test.parquet` in `data/gold/synthetic/`. The reference dataset is a separate asset. The [data guide](docs/SYNTHETIC_TRAJECTORIES.md) explains how to generate compatible splits from the required calibration data.
-
-3. **Configure model access.** Copy the root `.env.example` to `.env`. In PowerShell use `Copy-Item .env.example .env`. On Linux use `cp .env.example .env`. Set `TABPFN_TOKEN` in that file to a valid model-access token. The token belongs in the local `.env` file. [Prior Labs account](https://ux.priorlabs.ai)
-
-4. **Build and start the services.**
-
-   ```sh
-   docker compose config --quiet
-   docker compose up -d --build
-   docker compose ps
-   docker compose logs --tail 50 simulation
-   ```
-
-   PostgreSQL and RabbitMQ should report healthy. The worker loads the GRU, fits its tabular models and registers flights before it publishes positions. The API can respond while the map is still empty.
-
-5. **Open and verify the map.** The health endpoint should return `"status":"ok"`. On the map, watch the simulation clock advance, select a moving aircraft and check its recorded path. [Flight map](http://localhost:5173) · [API health](http://localhost:8080/health) · [API reference](http://localhost:8080/swagger)
-
-6. **Stop and resume.** Run `docker compose stop` to pause the application and `docker compose start` to resume the same containers. PostgreSQL stores telemetry history in a named volume. The worker stores its checkpoint in a separate volume.
-
-## How it works
-
-| Component | Responsibility |
-| --- | --- |
-| Python simulation | Generates schedules, applies disruptions and seeds each departing flight with 30 positions. A shared clock advances active flights in 10-second steps. |
-| Trajectory models | A GRU predicts the next aircraft state. HistGradientBoosting and TabPFN estimate vertical rate, acceleration and turn rate. The current phase controller overwrites these learned outputs before position integration, so the displayed trajectory follows deterministic guidance. |
-| RabbitMQ and PostgreSQL | RabbitMQ carries aircraft updates. The API writes the latest state and trajectory history to PostgreSQL and handles redelivery. |
-| ASP.NET Core API | Serves flights, history and simulation controls. SignalR sends committed state updates to connected clients. |
-| React frontend | Renders the Leaflet map, aircraft details, replay controls and airport schedules. Nginx serves the production build. |
-
-## Troubleshooting
-
-| Symptom | What to check |
-| --- | --- |
-| Compose asks for `TABPFN_TOKEN` | Verify the root file is named `.env` and the value is populated. For model-access errors after startup, verify access through the provider. |
-| The worker reports a missing Parquet file or checkpoint | Check all three split filenames under `data/gold/synthetic/` and the GRU checkpoint under `models/`. These directories are mounted from the host. |
-| Docker cannot select a GPU | Enable NVIDIA GPU access for the Linux Docker engine and confirm the host driver supports the worker image. The scheduler example above also runs on CPU. |
-| The API responds but the map is empty | Inspect `docker compose logs --tail 100 simulation` for setup errors or advancing ticks. Open the map on the Docker host because the frontend calls `localhost:8080`. |
-
-## Documentation
-
-- [Simulation and worker commands](notebooks/v6_simulation/README.md)
-- [Frontend development](frontend/README.md)
-- [Architecture, model details and recovery](PROJECT_HANDOFF.md)
-- [Synthetic trajectory data](docs/SYNTHETIC_TRAJECTORIES.md)
-- [Observed data pipeline](docs/DATA_PIPELINE.md)

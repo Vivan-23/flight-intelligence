@@ -8,7 +8,91 @@ type Status = {
   simulationTime?: string;
   heartbeatAt?: string;
   flightPrefix?: string;
+  trafficMin?: number | null;
+  trafficMax?: number | null;
+  airborne?: number | null;
 };
+export const MAX_TRAFFIC_TARGET = 300;
+/** Validation shared by the form and its tests. */
+export function trafficRangeError(min: number, max: number): string | null {
+  if (!Number.isInteger(min) || !Number.isInteger(max)) return "Use whole numbers.";
+  if (min < 0 || max < 1) return "Minimum must be 0 or more and maximum at least 1.";
+  if (min > max) return "Minimum cannot be greater than maximum.";
+  if (max > MAX_TRAFFIC_TARGET) return `Maximum is ${MAX_TRAFFIC_TARGET} aircraft.`;
+  return null;
+}
+export function TrafficRangeCard({
+  status,
+  send,
+}: {
+  status: Status;
+  send: (payload: Record<string, unknown>) => Promise<void>;
+}) {
+  const [min, setMin] = useState(status.trafficMin ?? 100);
+  const [max, setMax] = useState(status.trafficMax ?? 125);
+  const [busy, setBusy] = useState(false);
+  const problem = trafficRangeError(min, max);
+  const active = status.trafficMax != null;
+  const airborne = status.airborne ?? null;
+  const inRange =
+    active && airborne != null && airborne >= (status.trafficMin ?? 0) && airborne <= status.trafficMax!;
+  const submit = async (payload: Record<string, unknown>) => {
+    setBusy(true);
+    try {
+      await send(payload);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="control-card traffic-card" aria-label="Airborne traffic range">
+      <h2>Airborne traffic</h2>
+      <p className="traffic-now" role="status">
+        <strong>{airborne ?? "—"}</strong> aircraft airborne
+        {active ? (
+          <span className={inRange ? "traffic-ok" : "traffic-adjusting"}>
+            {" "}· target {status.trafficMin}–{status.trafficMax}
+            {inRange ? " (in range)" : " (adjusting)"}
+          </span>
+        ) : (
+          <span> · following the schedule</span>
+        )}
+      </p>
+      <form
+        className="control-form traffic-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!problem) void submit({ enabled: true, min, max });
+        }}
+      >
+        <label>
+          Minimum
+          <input type="number" min={0} max={MAX_TRAFFIC_TARGET} step={1} value={min}
+            onChange={(e) => setMin(Number(e.target.value))} />
+        </label>
+        <label>
+          Maximum
+          <input type="number" min={1} max={MAX_TRAFFIC_TARGET} step={1} value={max}
+            onChange={(e) => setMax(Number(e.target.value))} />
+        </label>
+        <button className="primary-button" disabled={busy || !status.online || Boolean(problem)}>
+          Apply range
+        </button>
+        {active && (
+          <button type="button" className="secondary-button" disabled={busy || !status.online}
+            onClick={() => void submit({ enabled: false })}>
+            Follow schedule
+          </button>
+        )}
+      </form>
+      {problem && <p className="quality-note" role="alert">{problem}</p>}
+      <small>
+        Above the maximum, departing flights wait on the ground; below the minimum,
+        extra India-related flights are added. Aircraft already flying are never changed.
+      </small>
+    </section>
+  );
+}
 type Command = {
   id: string;
   runId: string;
@@ -254,6 +338,22 @@ export function SimulationControlPanel({
         previous commands remain in the audit but are not automatically
         replayed.
       </p>
+      <TrafficRangeCard
+        status={status}
+        send={async (payload) => {
+          try {
+            await request("/commands", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ kind: "set_traffic_range", payload }),
+            });
+            setCommands(await request<Command[]>("/commands"));
+            setError(null);
+          } catch (e) {
+            setError(e instanceof Error ? e.message : "Unable to set traffic range");
+          }
+        }}
+      />
       <div className="control-layout">
         <section className="control-card">
           <div className="control-tabs">

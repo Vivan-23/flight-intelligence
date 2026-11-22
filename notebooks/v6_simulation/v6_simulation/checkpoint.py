@@ -35,7 +35,8 @@ def capture(engine, predictor, *, prefix, signature, run_id=None, pending_snapsh
     # worker rebuilds at startup before restoring, so they are not stored.
     states = {}
     for fid, recursive in engine.states.items():
-        if not _has_started(engine, fid):
+        # Landed flights never step again: membership in `completed` is enough.
+        if not _has_started(engine, fid) or fid in engine.completed:
             continue
         v5 = predictor.states[fid]
         states[fid] = {
@@ -140,9 +141,10 @@ def restore(engine, predictor, snapshot):
         raise ValueError("Checkpoint contains flights missing from the rebuilt simulation")
     engine.now = snapshot["now"]
     # Every flight absent from the checkpoint must still be waiting on its seed.
+    completed = set(snapshot["completed"])
     missing_started = [
         fid for fid in engine.flights
-        if fid not in snapshot["states"] and _has_started(engine, fid)
+        if fid not in snapshot["states"] and fid not in completed and _has_started(engine, fid)
         and engine.flights[fid].status != "CANCELLED"
     ]
     if missing_started:

@@ -91,3 +91,33 @@ class TestCaptureRestore(unittest.TestCase):
         checkpoint.restore(resumed, SimpleNamespace(states=Predictor()), snap)
         for _ in range(200):
             self.assertEqual(live.step(), resumed.step())
+
+
+class TestLandedFlightsAreNotStored(unittest.TestCase):
+    def test_completed_flights_are_excluded_and_restore_still_works(self):
+        from types import SimpleNamespace
+        from v5_seed_builder import make_v5_seed
+        from v6_simulation.scheduler import build_base_week
+        from v6_simulation.scheduled_engine import ScheduledRealtimeEngine
+        from tests.test_scheduled_engine import fixed_predictor
+
+        week = sorted(build_base_week("2026-09-07"), key=lambda f: f.actual_departure)[:30]
+        first = min(f.actual_departure for f in week)
+        seeds = {f.flight_id: make_v5_seed(f, seed=i) for i, f in enumerate(week)}
+        def engine():
+            return ScheduledRealtimeEngine(week, seeds, fixed_predictor, start_time=first)
+        empty = SimpleNamespace(states={fid: SimpleNamespace(window=[], timestamp=None, step=0, reached=False,
+                                                             last_output=None) for fid in seeds})
+        live = engine()
+        for _ in range(60):
+            live.step()
+        landed = next(f.flight_id for f in week if f.actual_departure <= live.now)
+        live.completed.add(landed)
+        snap = checkpoint.capture(live, empty, prefix="r", signature=SIGNATURE)
+        self.assertNotIn(landed, snap["states"])
+        self.assertIn(landed, snap["completed"])
+        resumed = engine()
+        checkpoint.restore(resumed, empty, snap)
+        self.assertIn(landed, resumed.completed)
+        for _ in range(30):
+            self.assertEqual(live.step(), resumed.step())

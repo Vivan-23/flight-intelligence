@@ -23,6 +23,7 @@ def _duration_minutes(distance_km: float) -> int:
 # International services per directed route per day: regional routes (Gulf,
 # South and South-East Asia) are busier than long-haul ones. These scale with
 # traffic like domestic routes so the international share stays meaningful.
+HUB_CAPACITY = 24.0  # Delhi / Mumbai hourly capacity: the busiest airports
 INTERNATIONAL_REGIONAL_KM = 6000.0
 INTERNATIONAL_REGIONAL_DAILY = 3
 INTERNATIONAL_LONG_HAUL_DAILY = 1
@@ -31,7 +32,11 @@ INTERNATIONAL_LONG_HAUL_DAILY = 1
 def _daily_frequency(route, traffic_multiplier):
     domestic = AIRPORTS[route.origin].country == AIRPORTS[route.destination].country == "IN"
     if domestic:
-        return route.min_daily * traffic_multiplier
+        # Demand scales with both airports' size: trunk routes between hubs
+        # stay busy, regional routes run a few times a day instead of as often.
+        demand = math.sqrt(AIRPORTS[route.origin].capacity_per_hour *
+                           AIRPORTS[route.destination].capacity_per_hour) / HUB_CAPACITY
+        return max(1, round(route.min_daily * traffic_multiplier * min(1.0, demand)))
     if route.distance_km <= INTERNATIONAL_REGIONAL_KM:
         return INTERNATIONAL_REGIONAL_DAILY
     return INTERNATIONAL_LONG_HAUL_DAILY
