@@ -38,7 +38,14 @@ Training data is synthetic (`data/gold/synthetic/`), so the models reproduce gen
 | Database | PostgreSQL 16 |
 | Broker | RabbitMQ 3.13 |
 | Frontend | React 19, TypeScript, Vite, Leaflet, SignalR client, Tailwind CSS |
-| Deployment | Docker Compose (5 services) |
+| Edge and observability | NGINX, Prometheus, Grafana |
+| Deployment | Docker Compose (8 services) |
+
+## Gateway and observability
+
+- **NGINX** is the single public entry point. It terminates local HTTPS, routes browser traffic to the frontend and API, supports SignalR WebSockets, and applies request and connection limits before traffic reaches the API.
+- **Prometheus** scrapes private API metrics every 10 seconds: request rate, request duration, in-progress requests, process memory and API reachability.
+- **Grafana** is preconfigured with the `Flight Intelligence API` dashboard. Monitoring ports are bound to localhost and are not exposed through NGINX.
 
 ## Setup
 
@@ -59,9 +66,13 @@ Requirements: Docker with Compose v2, an NVIDIA GPU with a CUDA 12.8-compatible 
    docker compose up -d --build
    ```
 4. Open:
-   - Map: http://localhost:5173
-   - API reference: http://localhost:8080/swagger
+   - Map: https://localhost
+   - API reference: https://localhost/swagger
    - RabbitMQ: http://localhost:15672
+   - Grafana: http://localhost:3000
+   - Prometheus: http://localhost:9090
+
+The local HTTPS certificate is self-signed, so the browser will show a certificate warning on first use. This is expected for local development.
 
 The first start takes a few minutes while the worker scans the training data and fits HGB. Later starts use a cache and resume from the checkpoint.
 
@@ -75,3 +86,11 @@ From the repository root:
 (cd notebooks/v6_simulation && python -m unittest discover -s tests)
 (cd frontend && npm test)
 ```
+
+## Versions
+
+- [`v1`](https://github.com/Vivan-23/flight-intelligence/tree/v1) preserves the original baseline.
+- [`v2`](https://github.com/Vivan-23/flight-intelligence/tree/v2) preserves the traffic-control and recovery milestone.
+- [`v3`](https://github.com/Vivan-23/flight-intelligence/tree/v3) is the current release, including the NGINX gateway, map fixes, Prometheus and Grafana.
+
+The `main` branch is intentionally a lightweight project landing page. Clone a version branch to run the application.
