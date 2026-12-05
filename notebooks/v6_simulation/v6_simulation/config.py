@@ -100,7 +100,7 @@ AIRPORT_ROWS = [
     ("VAKP","Kolhapur",16.6647,74.2894,5),
     ("VOMD","Madurai",9.8345,78.0934,8),
     ("VOCB","Coimbatore",11.0300,77.0434,10),
-    ("VOHB","Hubballi",15.3617,75.0849,6),
+    ("VAHB","Hubballi",15.3617,75.0849,6),
     ("VOVZ","Visakhapatnam",17.7212,83.2245,10),
     ("VEMN","Dibrugarh",27.4839,95.0169,6),
     ("VEBI","Shillong",25.7036,91.9787,5),
@@ -112,7 +112,7 @@ REGIONAL_LINKS = {
     "VASU": ["VIDP", "VOBL"], "VAUD": ["VIDP", "VAAH", "VABB"], "VIJO": ["VABB", "VIJP"],
     "VIDN": ["VIDP", "VILK"], "VILH": ["VIDP", "VISR"], "VIJU": ["VIDP", "VIAR"],
     "VICG": ["VIDP", "VABB", "VOBL"], "VAKP": ["VOBL", "VOHS"], "VOMD": ["VOMM", "VOBL"],
-    "VOCB": ["VOMM", "VABB"], "VOHB": ["VOBL", "VABB"], "VOVZ": ["VOHS", "VECC", "VOMM"],
+    "VOCB": ["VOMM", "VABB"], "VAHB": ["VOBL", "VABB"], "VOVZ": ["VOHS", "VECC", "VOMM"],
     "VEMN": ["VECC", "VEGT"], "VEBI": ["VECC", "VIDP"], "VIGR": ["VIDP", "VABB"],
 }
 

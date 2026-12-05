@@ -1,0 +1,11 @@
+# Performance study status — 25 November 2026
+
+The current worker is running a new simulation after startup. It archived an incompatible prior checkpoint as `checkpoint.pkl.incompatible-20261125T144634Z`. PostgreSQL and RabbitMQ were healthy when checked. The worker had loaded its models and was provisioning through the API, with no tick timings available at the time of this check.
+
+The worker used the CUDA device NVIDIA GeForce RTX 4050 Laptop GPU with 6,141 MiB reported memory. The host CPU is an Intel Core i7-12650H with 16 logical processors. The simulation image ID begins `b212be0be965`. The SHA-256 hash of its embedded V5 notebook matched the workspace notebook (`a10f00ab2e66cb536df51668b77d1de9ed381bcdf3b13e2724d30469174c0cb3`). The configured scenario is week 2, 7 December 2026, traffic multiplier 6. Startup reported 7,942 scheduled flights including 282 cancellations, 7,660 sent to V5, and 22.06 seconds for V5 setup using cached normalization and fitted HGB.
+
+These startup measurements do not establish end-to-end per-tick performance. No current measurements at 25, 50, 100 or 200 simultaneously airborne aircraft were collected, and no repeated runs were performed. The worker continues running and can be sampled once live ticks appear.
+
+The repository contains historical `outputs/bench/tick_profile.csv` and `outputs/bench/engine_after.txt`. Their configuration and precise relationship to the current source were not verified. The engine file reports 11.3 ms median and 25.0 ms 95th percentile for an isolated engine with a trivial predictor and 107–170 active aircraft. This excludes ML inference, messaging, persistence and browser delivery. These historical values should not be presented as current full-system results.
+
+The profiling script samples log lines rather than every tick. It excludes checkpoint ticks from its per-load summaries and reports them separately. Reporting a 95th percentile or missed-deadline rate must state that sampling limitation, count observations in each bucket, and include repeated trials.

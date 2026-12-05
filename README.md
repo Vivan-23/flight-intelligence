@@ -44,9 +44,12 @@ Training data is synthetic (`data/gold/synthetic/`), so the models reproduce gen
 
 Requirements: Docker with Compose v2, an NVIDIA GPU with a CUDA 12.8-compatible driver available to Docker, and about 15 GB of free disk space.
 
-1. Place the model and data:
-   - `models/trajectory_gru_best.pt`
-   - `data/gold/synthetic/train.parquet`, `validation.parquet`, `test.parquet`
+1. Place the model and data. The trained GRU checkpoint is `models/trajectory_gru_best.pt`. The worker also needs `train.parquet`, `validation.parquet` and `test.parquet` in `data/gold/synthetic/`. These datasets are separate from the source checkout. To generate a small illustrative dataset with Python 3.12 from the repository root, run:
+   ```sh
+   python -m pip install -r requirements.txt
+   python scripts/build_demo_splits.py
+   ```
+   The generator requires a new output directory and refuses to overwrite existing data. Its generic simulated routes and small sample are intended for demonstration; they differ from the original GRU training corpus and change the normalization and HGB fitted at startup. See [synthetic data documentation](docs/SYNTHETIC_TRAJECTORIES.md).
 2. Create the environment file (optional overrides for database and broker passwords):
    ```sh
    cp .env.example .env

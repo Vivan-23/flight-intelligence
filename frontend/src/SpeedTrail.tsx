@@ -24,6 +24,38 @@ export function speedColor(speed: number | null | undefined) {
       .join("")
   );
 }
+
+type TrailPosition = [number, number];
+
+/**
+ * Leaflet treats a segment from +180° to -180° as a line across the whole
+ * projected map. The flight has actually crossed the antimeridian, so split
+ * that one segment at both edges of the map instead.
+ */
+export function splitAtAntimeridian(
+  start: TrailPosition,
+  end: TrailPosition,
+): TrailPosition[][] {
+  const [startLat, startLng] = start;
+  const [endLat, endLng] = end;
+  if (Math.abs(endLng - startLng) <= 180) return [[start, end]];
+
+  const eastbound = startLng >= 0;
+  const unwrappedEndLng = eastbound ? endLng + 360 : endLng - 360;
+  const edge = eastbound ? 180 : -180;
+  const oppositeEdge = -edge;
+  const progress = (edge - startLng) / (unwrappedEndLng - startLng);
+  const edgeLat = startLat + (endLat - startLat) * progress;
+
+  const segments: TrailPosition[][] = [
+    [start, [edgeLat, edge]],
+    [[edgeLat, oppositeEdge], end],
+  ];
+  return segments.filter((segment) =>
+    segment[0][0] !== segment[1][0] || segment[0][1] !== segment[1][1],
+  );
+}
+
 export function trailBands(points: TrailPoint[]) {
   const bands = new Map<string, LatLngExpression[][]>();
   for (let i = 1; i < points.length; i++) {
@@ -54,10 +86,12 @@ export function trailBands(points: TrailPoint[]) {
         speed == null ? null : Math.round(speed / 10) * 10,
       );
       const segments = bands.get(color) || [];
-      segments.push([
-        [start.lat, start.lng],
-        [end.lat, end.lng],
-      ]);
+      segments.push(
+        ...splitAtAntimeridian(
+          [start.lat, start.lng],
+          [end.lat, end.lng],
+        ),
+      );
       bands.set(color, segments);
     }
   }
