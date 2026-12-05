@@ -6,6 +6,8 @@ The live worker reads `train.parquet`, `validation.parquet` and `test.parquet` f
 
 The reference trajectory splits are separate data assets and must be supplied before starting the simulation. The calibrated generator below requires the observed input files. A fresh download of the source alone does not include these inputs.
 
+For an illustrative example without observed data, install `requirements.txt` in a Python 3.12 environment and run `python scripts/build_demo_splits.py` from the repository root. This generates 30 deterministic synthetic trajectories from three airport locations and generic flight characteristics. Use `--output-dir` to select a different new directory. The script refuses to overwrite an existing directory. The demo changes the training statistics and HGB fitting data used by the worker and does not reproduce the original GRU training data or research results.
+
 ## Calibrated research dataset
 
 The calibrated generator uses observed route and aircraft frequencies and observed cruise speeds and altitudes. It requires two input files, `trajectory_points.parquet` and `trajectory_metadata.parquet`. The [observed data pipeline](DATA_PIPELINE.md) describes their source columns and construction. Raw observations and the full reference splits are separate data assets.

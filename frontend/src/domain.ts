@@ -78,7 +78,7 @@ const AIRPORT_REGIONS: Record<string, Exclude<AirportGroup, 'domestic' | 'intern
  VOBL:'south',VOHS:'south',VOMM:'south',VOTV:'south',VOML:'south',VOCI:'south',VOCL:'south',VOTR:'south',VABM:'south',VOBZ:'south',VOPC:'south',VOPB:'south',
  VECC:'east',VEBS:'east',VEPT:'east',VEGT:'east',VEGY:'east',VEDH:'east',VEPU:'east',VARP:'east',VABI:'east',VEAP:'east',VERC:'east',VEDO:'east',VEJH:'east',VEBD:'east',VEIM:'east',VEAT:'east',
  VIDN:'north',VILH:'north',VIJU:'north',VICG:'north',VIJO:'north',VIGR:'north',VAJB:'north',
- VOTP:'south',VOMD:'south',VOCB:'south',VOHB:'south',VOVZ:'south',
+ VOTP:'south',VOMD:'south',VOCB:'south',VAHB:'south',VOVZ:'south',
  VASU:'west',VAUD:'west',VAKP:'west',VANP:'west',
  VEMN:'east',VEBI:'east',
  VABB:'west',VAAH:'west',VOGO:'west',VAPO:'west',VABO:'west',VAID:'west',VAAU:'west',

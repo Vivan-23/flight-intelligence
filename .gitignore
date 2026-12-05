@@ -13,6 +13,10 @@ __pycache__/
 # Local data and simulation output
 /data/
 outputs/
+tmp/
+
+# Local commit notes and scratch files.
+git _commit.txt
 
 # Frontend dependencies and build output
 node_modules/
@@ -27,3 +31,6 @@ obj/
 
 # Derived model artifacts (normalization, tabular sample, fitted HGB)
 models/cache/
+
+# Locally generated or production TLS certificates for the NGINX gateway.
+nginx/certs/

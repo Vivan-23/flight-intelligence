@@ -3,6 +3,8 @@ using FlightIntelligenceBackend.Messaging;
 using FlightIntelligenceBackend.Realtime;
 using FlightIntelligenceBackend.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.HttpOverrides;
+using Prometheus;
 using RabbitMQ.Client;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -38,6 +40,14 @@ builder.Services.AddScoped<IFlightEventService, FlightEventService>();
 builder.Services.AddScoped<IWeatherEventService, WeatherEventService>();
 builder.Services.AddSingleton<IFlightStateRealtimePublisher, FlightStateRealtimePublisher>();
 builder.Services.AddSignalR();
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    // The API is private to the Docker network.  NGINX is the only public
+    // entry point and supplies these headers after terminating HTTPS.
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("local-frontend", policy => policy
@@ -76,6 +86,15 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+// Must run before HTTPS redirection so a request forwarded by NGINX with
+// X-Forwarded-Proto: https does not get redirected in a loop.
+app.UseForwardedHeaders();
+
+// This records low-cardinality HTTP request count, duration and in-progress
+// metrics. The /metrics endpoint remains private to the Docker network, where
+// the Prometheus service scrapes it directly.
+app.UseHttpMetrics(options => options.ReduceStatusCodeCardinality());
 
 var backendRunId = Guid.NewGuid().ToString();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", runId = backendRunId }));
@@ -151,6 +170,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<FlightStateHub>("/hubs/flight-states");
+app.MapMetrics("/metrics");
 
 app.Run();
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { speedColor, trailBands } from "../src/SpeedTrail";
+import { speedColor, splitAtAntimeridian, trailBands } from "../src/SpeedTrail";
 describe("recorded speed trail", () => {
   it("uses yellow through lime to green with fixed knot thresholds", () => {
     expect(speedColor(0)).toBe("#facc15");
@@ -28,5 +28,13 @@ describe("recorded speed trail", () => {
         { timestamp: 1, position: [21, 78], speed: 100 },
       ])[0][0],
     ).toBe("#94a3b8");
+  });
+  it("splits a trail at the antimeridian instead of drawing across the map", () => {
+    const segments = splitAtAntimeridian([20, 170], [24, -170]);
+    expect(segments).toEqual([
+      [[20, 170], [22, 180]],
+      [[22, -180], [24, -170]],
+    ]);
+    expect(segments.every(([a, b]) => Math.abs(a[1] - b[1]) <= 180)).toBe(true);
   });
 });
