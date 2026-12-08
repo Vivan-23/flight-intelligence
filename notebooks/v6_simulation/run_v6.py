@@ -228,6 +228,14 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
         if not resumed:
             publisher.provision(catalogue if catalogue is not None else active)
         else:
+            # A checkpoint can outlive its database volume (for example, a
+            # release template on a clean installation). Recreate missing
+            # metadata before replaying or publishing observations.
+            expected_flights = catalogue if catalogue is not None else active
+            persisted_count = publisher.catalogue_count(args.run_prefix)
+            if persisted_count < len(expected_flights):
+                print(f"Recovering flight catalogue: {persisted_count}/{len(expected_flights)} records present.", flush=True)
+                publisher.provision(expected_flights)
             if args.rabbitmq_url:
                 drain = RabbitMQPublisher(args.rabbitmq_url)
                 try:
@@ -269,10 +277,27 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
     if queue_publisher is not None:
         from v6_simulation.control_agent import ControlAgent, RecoveryBlocked
         control = ControlAgent(args.rabbitmq_url, args.backend_url, engine, predictor, publisher, state_type, make_v5_seed, weekly_events, args.run_prefix, run_id=resumed.get("run_id") if resumed else None, checkpoint_callback=save_checkpoint if checkpoint_path else None)
+        corrected = getattr(args, "_corrected_expansion_times", [])
+        for offset in range(0, len(corrected), 500):
+            changes = [{"flightId": f.flight_id, "status": f.status,
+                        "departure": f.actual_departure.isoformat(),
+                        "arrival": f.actual_arrival.isoformat(),
+                        "delayMinutes": f.delay_minutes}
+                       for f in corrected[offset:offset + 500]]
+            control._post("/api/simulation-control/worker/flight-times",
+                          {"runId": str(control.run_id), "changes": changes})
+        if corrected:
+            print(f"Aligned {len(corrected)} future expansion flights to the simulation clock.", flush=True)
         if resumed and resumed.get("traffic_range"):
             control.traffic.range = tuple(resumed["traffic_range"])
             print(f"Restored airborne traffic target {control.traffic.range}", flush=True)
         print(f"Simulation controls ready for run {control.run_id}", flush=True)
+
+    rolling_schedule = None
+    if control is not None and args.flights is None:
+        from v6_simulation.rolling_schedule import RollingSchedule
+        rolling_schedule = RollingSchedule(control, args.start_date, args.week,
+                                           args.traffic_multiplier, args.run_prefix)
 
     if checkpoint_path and queue_publisher is None:
         raise RuntimeError("Checkpoint recovery requires the durable RabbitMQ publisher")
@@ -310,6 +335,9 @@ def run_scheduled_realtime(args, active, make_v5_seed, v5_namespace, catalogue=N
                 try: control.poll()
                 except RecoveryBlocked: raise
                 except Exception as exc: print(f"Simulation controls temporarily unavailable: {exc}", flush=True)
+            if rolling_schedule is not None:
+                try: rolling_schedule.tick()
+                except Exception as exc: print(f"Rolling timetable deferred: {exc}", flush=True)
             if control is not None:
                 try: control.traffic.regulate()
                 except Exception as exc: print(f"Traffic regulation skipped: {exc}", flush=True)
@@ -408,6 +436,68 @@ def run(args):
     build_seven_weeks, validate_schedule, make_v5_seed = import_v6()
 
     from v6_simulation.config import V6Config
+    from v6_simulation.checkpoint import (
+        exists as checkpoint_exists,
+        peek_signature,
+        rebase_template,
+        save_atomic,
+    )
+    from v6_simulation.bootstrap_time import resolve_base_start_date
+
+    # A release should not be tied to the calendar date on which it was
+    # published. On the first boot, ``auto`` makes the selected week begin on
+    # today's UTC date. On subsequent boots, retain the checkpoint's original
+    # base date so the simulation resumes instead of creating a new world.
+    checkpoint_path = os.environ.get("FLIGHT_CHECKPOINT_PATH") if args.realtime_ticks is not None else None
+    template_path = os.environ.get("FLIGHT_BASE_TEMPLATE_PATH")
+    if (
+        checkpoint_path
+        and template_path
+        and not checkpoint_exists(checkpoint_path)
+        and args.start_date.strip().lower() == "auto"
+        and Path(template_path).is_file()
+    ):
+        # Install a template only into an empty local state volume. Existing
+        # installations always resume their own checkpoint and are never
+        # overwritten by a newer release template.
+        template_signature = peek_signature(template_path)
+        expected = {
+            "week": args.week,
+            "seed": args.seed,
+            "traffic_multiplier": args.traffic_multiplier,
+            "flights": args.flights,
+            "notebook": args.v5_notebook,
+        }
+        if template_signature and all(template_signature.get(key) == value for key, value in expected.items()):
+            from v6_simulation.checkpoint import _read
+            from datetime import datetime, timezone
+            template = _read(template_path)
+            rebased = rebase_template(template, datetime.now(timezone.utc))
+            save_atomic(checkpoint_path, rebased)
+            print(
+                "Installed and date-rebased the release simulation template "
+                f"at {rebased['now'].isoformat()}.",
+                flush=True,
+            )
+        else:
+            print(
+                "Release template does not match the selected simulation configuration; "
+                "starting a fresh deterministic world instead.",
+                flush=True,
+            )
+    stored_signature = None
+    if checkpoint_path and checkpoint_exists(checkpoint_path):
+        try:
+            candidate = peek_signature(checkpoint_path)
+            if candidate and candidate.get("week") == args.week and candidate.get("seed") == args.seed and candidate.get("traffic_multiplier") == args.traffic_multiplier:
+                stored_signature = candidate
+        except (OSError, EOFError, ValueError):
+            # The normal checkpoint loader below will either fall back to its
+            # previous atomic copy or archive an incompatible file.
+            pass
+    args.start_date = resolve_base_start_date(
+        args.start_date, week=args.week, existing_signature=stored_signature
+    )
 
     # 1. Build the synthetic aviation world.
     sim = build_seven_weeks(
@@ -420,8 +510,6 @@ def run(args):
     if week_index < 0 or week_index >= len(sim["weeks"]):
         raise ValueError("--week must be between 1 and 7")
 
-    from v6_simulation.checkpoint import exists as checkpoint_exists
-    checkpoint_path = os.environ.get("FLIGHT_CHECKPOINT_PATH") if args.realtime_ticks is not None else None
     from v6_simulation.route_capacity import MAX_AIRBORNE, ROUTE_SEPARATION_MINUTES
     from v6_simulation.config import ROUTES
     signature = {"version": 3, "motion_model": "gru-hgb-glide-4",
@@ -473,6 +561,33 @@ def run(args):
                 event["flight_id"] = f"{args.run_prefix}-{event['flight_id']}"
     if resumed:
         flights=resumed["flights"]
+    corrected_expansion_times = []
+    if resumed:
+        # A previously-created expansion schedule may have minute-aligned
+        # times even though this run's 10-second ticks have a fractional phase.
+        # Adjust only future flights; never move an airborne aircraft.
+        from datetime import timedelta
+        now = resumed["now"]
+        for flight in flights:
+            if not str(flight.route_id).startswith("X") or flight.actual_departure <= now:
+                continue
+            remainder = (flight.actual_departure - now).total_seconds() % 10
+            if remainder > 1e-6:
+                delta = timedelta(seconds=10 - remainder)
+                flight.actual_departure += delta
+                flight.actual_arrival += delta
+                corrected_expansion_times.append(flight)
+    args._corrected_expansion_times = corrected_expansion_times
+    # The expansion has stable date/route IDs and is merged additively so
+    # restoring an older checkpoint never replaces its existing flights.
+    from v6_simulation.scheduler import build_expansion_schedule
+    expansion_start = resumed["now"] if resumed else min(f.actual_departure for f in flights)
+    existing_ids = {f.flight_id for f in flights}
+    expansion = ([f for f in build_expansion_schedule(expansion_start, prefix=args.run_prefix)
+                  if f.flight_id not in existing_ids]
+                 if args.flights is None else [])
+    flights.extend(expansion)
+    print(f"Added {len(expansion)} future expansion-route services to this run.", flush=True)
     report = sim["reports"][week_index]
 
     print("\n" + "=" * 72)
@@ -707,8 +822,8 @@ def parse_args():
     )
     parser.add_argument(
         "--start-date",
-        default="2026-09-07",
-        help="Base-week Monday. Default: 2026-09-07",
+        default="auto",
+        help="Base-week date (YYYY-MM-DD), or auto to begin the selected week today on first boot. Default: auto.",
     )
     parser.add_argument(
         "--max-steps",

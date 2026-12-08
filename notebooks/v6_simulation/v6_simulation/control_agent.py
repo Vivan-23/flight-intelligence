@@ -12,13 +12,13 @@ from typing import Any
 import pika
 import requests
 
-from .config import AIRPORTS, INTERNATIONAL_AIRPORT_ROWS
+from .config import AIRPORTS, INTERNATIONAL_AIRPORT_ROWS, INTERNATIONAL_EXPANSION_ROWS
 from .engine import RecursiveFlightState, _utc
 from .scheduler import _duration_minutes
 from .schemas import FlightInstance
 from .route_capacity import reserve_departure
 from .config import _haversine
-from .traffic_control import TrafficRegulator, validate_range
+from .traffic_control import LIVE_ROUTE_SEPARATION_MINUTES, TrafficRegulator, validate_range
 
 AIRLINES = {"AI", "6E", "UK", "IX", "SG"}
 WEATHER = {"THUNDERSTORM", "HEAVY_RAIN", "FOG", "HIGH_WIND"}
@@ -38,7 +38,7 @@ class ControlAgent:
         self.traffic=TrafficRegulator(self)
         self._connect()
         # Register international airports so they are selectable in the UI.
-        for code, *_ in INTERNATIONAL_AIRPORT_ROWS: self.publisher._ensure_airport(code)
+        for code, *_ in INTERNATIONAL_AIRPORT_ROWS + INTERNATIONAL_EXPANSION_ROWS: self.publisher._ensure_airport(code)
         self.heartbeat()
         self.weekly_events=weekly_events or []
         self.save_weekly_events()
@@ -109,7 +109,7 @@ class ControlAgent:
         departure=_utc(self.engine.now)+timedelta(minutes=minutes)
         arrival=departure+timedelta(minutes=_duration_minutes(distance))
         flight=FlightInstance(flight_id=fid,base_flight_id=fid,week=1,day_of_week=departure.isoweekday(),origin=origin,destination=destination,scheduled_departure=departure,scheduled_arrival=arrival,actual_departure=departure,actual_arrival=arrival,status="SCHEDULED",airline=airline,flight_number=number,aircraft_id="",aircraft_model="GENERIC",distance_km=round(distance,1),route_id="CONTROL",extra_flight=True)
-        flight=reserve_departure(flight,self.engine.flights.values())
+        flight=reserve_departure(flight,self.engine.flights.values(), separation_minutes=LIVE_ROUTE_SEPARATION_MINUTES)
         state, v5=self._seed(flight)
         # Prepare seed and V5 state before writing the flight to the backend.
         self.publisher.provision([flight])

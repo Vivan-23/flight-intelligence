@@ -34,6 +34,39 @@ public class FlightsController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>Scheduled departures and arrivals for one airport and UTC day.</summary>
+    [HttpGet("airport-schedule/{icao}")]
+    public async Task<IActionResult> GetAirportSchedule(
+        string icao, [FromQuery] DateOnly? date, [FromQuery] string? runPrefix,
+        [FromServices] FlightIntelligenceBackend.Data.FlightIntelligenceDbContext db,
+        CancellationToken ct = default)
+    {
+        icao = icao.Trim().ToUpperInvariant();
+        if (icao.Length != 4 || !icao.All(char.IsLetter) || !date.HasValue)
+            return BadRequest(new { message = "A valid ICAO code and UTC date are required." });
+
+        var airportId = await db.Airports.AsNoTracking()
+            .Where(a => a.IcaoCode == icao).Select(a => (int?)a.AirportId).FirstOrDefaultAsync(ct);
+        if (!airportId.HasValue) return NotFound(new { message = "Airport not found." });
+
+        var start = new DateTimeOffset(date.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var end = start.AddDays(1);
+        var query = db.Flights.AsNoTracking()
+            .Include(f => f.Airline).Include(f => f.Aircraft)
+            .Include(f => f.OriginAirport).Include(f => f.DestinationAirport)
+            .Where(f => (f.OriginAirportId == airportId && f.ScheduledDepartureUtc >= start && f.ScheduledDepartureUtc < end)
+                     || (f.DestinationAirportId == airportId && f.ScheduledArrivalUtc >= start && f.ScheduledArrivalUtc < end));
+        if (!string.IsNullOrWhiteSpace(runPrefix))
+            query = query.Where(f => f.FlightId.StartsWith(runPrefix + "-"));
+        var records = await query.ToListAsync(ct);
+        return Ok(new {
+            departures = records.Where(f => f.OriginAirportId == airportId && f.ScheduledDepartureUtc >= start && f.ScheduledDepartureUtc < end)
+                .OrderBy(f => f.ScheduledDepartureUtc).Select(FlightService.MapToResponseDto),
+            arrivals = records.Where(f => f.DestinationAirportId == airportId && f.ScheduledArrivalUtc >= start && f.ScheduledArrivalUtc < end)
+                .OrderBy(f => f.ScheduledArrivalUtc).Select(FlightService.MapToResponseDto)
+        });
+    }
+
     [HttpGet("{flightId}")]
     [ProducesResponseType(typeof(FlightResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

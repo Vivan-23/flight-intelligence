@@ -30,6 +30,15 @@ public class FlightStatesController : ControllerBase
         return Ok(result);
     }
 
+    [HttpGet("live-snapshot")]
+    [ProducesResponseType(typeof(LiveFlightSnapshotResponseDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<LiveFlightSnapshotResponseDto>> GetLiveSnapshot(
+        [FromQuery] string? runPrefix = null,
+        CancellationToken ct = default)
+    {
+        return Ok(await _flightStateService.GetLiveSnapshotAsync(ct, runPrefix));
+    }
+
     [HttpGet("{flightId}")]
     [ProducesResponseType(typeof(FlightStateResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

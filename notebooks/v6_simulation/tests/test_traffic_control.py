@@ -102,6 +102,16 @@ if __name__ == "__main__":
 
 
 class TestAirportSpacing(unittest.TestCase):
+    def test_due_flight_is_held_if_same_route_departed_within_an_hour(self):
+        week = sorted(build_base_week("2026-09-07"), key=lambda f: f.actual_departure)
+        now = week[0].actual_departure
+        earlier = replace(week[0], flight_id="EARLIER", actual_departure=now-timedelta(minutes=10), actual_arrival=now+timedelta(hours=2))
+        later = replace(week[0], flight_id="LATER", actual_departure=now+timedelta(seconds=10), actual_arrival=now+timedelta(hours=2))
+        agent = FakeAgent([earlier, later], now)
+        agent.traffic.regulate()
+        self.assertGreaterEqual(agent.engine.flights["LATER"].actual_departure-earlier.actual_departure, timedelta(minutes=60))
+        self.assertEqual(agent.engine.flights["EARLIER"].actual_departure, earlier.actual_departure)
+
     def test_added_flights_from_one_airport_are_spaced(self):
         from collections import defaultdict
         week = sorted(build_base_week("2026-09-07"), key=lambda f: f.actual_departure)

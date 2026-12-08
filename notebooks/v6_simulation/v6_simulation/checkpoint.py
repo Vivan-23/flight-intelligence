@@ -10,6 +10,8 @@ import os
 import pickle
 import tempfile
 import random
+import copy
+import warnings
 import numpy as np
 import torch
 from pathlib import Path
@@ -118,6 +120,84 @@ def _read(path):
         return pickle.load(f)
 
 
+def peek_signature(path):
+    """Read a local checkpoint signature without validating its full state.
+
+    Checkpoints are private worker files and use pickle, so this must never be
+    used on a file supplied by an untrusted party.  It lets an ``auto`` start
+    reuse the date selected on the first boot before the schedule is rebuilt.
+    """
+    target = Path(path)
+    try:
+        snapshot = _read(target)
+    except (OSError, EOFError, pickle.UnpicklingError, AttributeError, ValueError):
+        snapshot = _read(previous_path(target))
+    signature = snapshot.get("signature")
+    return signature if isinstance(signature, dict) else None
+
+
+def rebase_template(snapshot, target_now):
+    """Clone a trusted release template and shift it to ``target_now``.
+
+    Checkpoints use pickle and are never an untrusted interchange format. This
+    function is limited to templates released with this repository. It keeps
+    flight progress and schedule offsets intact while moving the simulated
+    calendar to a new machine's first-boot time.
+    """
+    import pandas as pd
+    from datetime import date, datetime
+
+    rebased = copy.deepcopy(snapshot)
+    source_now = _as_utc(rebased["now"])
+    target = _as_utc(target_now)
+    delta = target - source_now
+
+    def shift(value):
+        if isinstance(value, pd.Timestamp):
+            return value + delta
+        if isinstance(value, datetime):
+            return value + delta
+        return value
+
+    for flight in rebased["flights"]:
+        for name in (
+            "scheduled_departure", "scheduled_arrival",
+            "actual_departure", "actual_arrival",
+        ):
+            setattr(flight, name, shift(getattr(flight, name)))
+
+    for saved in rebased["states"].values():
+        history = saved["history"]
+        history["timestamp_utc"] = pd.to_datetime(
+            history["timestamp_utc"], utc=True
+        ) + delta
+        saved["now"] = shift(saved["now"])
+        saved["v5"]["timestamp"] = shift(saved["v5"]["timestamp"])
+
+    def shift_nested(value):
+        if isinstance(value, dict):
+            return {key: shift_nested(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [shift_nested(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(shift_nested(item) for item in value)
+        return shift(value)
+
+    rebased["now"] = target
+    rebased["pending_snapshot"] = shift_nested(rebased.get("pending_snapshot"))
+    rebased["pending_arrivals"] = shift_nested(rebased.get("pending_arrivals", []))
+
+    signature = dict(rebased["signature"])
+    source_date = date.fromisoformat(str(signature["start_date"]))
+    signature["start_date"] = (source_date + delta).isoformat()
+    rebased["signature"] = signature
+    rebased["template"] = {
+        "rebased_at": target.isoformat(),
+        "source_simulation_time": source_now.isoformat(),
+    }
+    return rebased
+
+
 def load(path, signature):
     """Load the newest readable checkpoint, falling back to ``<name>.prev``."""
     try:
@@ -164,7 +244,8 @@ def restore(engine, predictor, snapshot):
         random.setstate(rng["python"])
         np.random.set_state(rng["numpy"])
         torch.set_rng_state(rng["torch"])
-        if rng["cuda"] is not None:
-            if not torch.cuda.is_available() or len(rng["cuda"]) != torch.cuda.device_count():
-                raise ValueError("Checkpoint CUDA device configuration does not match")
-            torch.cuda.set_rng_state_all(rng["cuda"])
+        if rng.get("cuda") is not None:
+            if torch.cuda.is_available() and len(rng["cuda"]) == torch.cuda.device_count():
+                torch.cuda.set_rng_state_all(rng["cuda"])
+            else:
+                warnings.warn("CUDA random state was not restored on this device; simulation continuity is retained, but results may differ slightly.", RuntimeWarning)

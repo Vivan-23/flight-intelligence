@@ -9,9 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.worker.txt ./
-# Install CUDA PyTorch first. requirements.worker.txt intentionally omits
-# torch so no dependency can replace this build with a CPU-only wheel.
-RUN pip install --index-url https://download.pytorch.org/whl/cu128 torch==2.11.0+cu128
+# Install the CPU wheel explicitly to avoid downloading CUDA libraries.
+RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.11.0+cpu
 RUN pip install -r requirements.worker.txt
 
 COPY notebooks/trajectory_generation_v5_realtime_live.ipynb /app/notebooks/

@@ -40,6 +40,7 @@ type Props = {
   fullPage?: boolean;
   simulationTime?: number;
   historyTime?: number;
+  runPrefix?: string;
 };
 
 export default function FlightMap({
@@ -53,6 +54,7 @@ export default function FlightMap({
   fullPage = false,
   simulationTime = 0,
   historyTime,
+  runPrefix = "",
 
 }: Props) {
   const [airportId, setAirportId] = useState<string | null>(null);
@@ -319,6 +321,8 @@ export default function FlightMap({
           airports={airports}
           flights={scheduleFlights}
           simulationTime={simulationTime}
+          runPrefix={runPrefix}
+          historyMode={historyTime !== undefined}
           onClose={() => setAirportId(null)}
         />
       )}

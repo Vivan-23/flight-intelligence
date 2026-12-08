@@ -15,9 +15,8 @@ import random
 from dataclasses import replace
 from datetime import timedelta
 
-from .config import AIRPORTS, ROUTES, _haversine
+from .config import AIRPORTS, TRAFFIC_ROUTES, _haversine
 from .engine import _utc
-from .route_capacity import ROUTE_SEPARATION_MINUTES
 from .scheduler import AIRLINES, _duration_minutes
 from .schemas import FlightInstance
 
@@ -30,7 +29,10 @@ SPAWN_PER_TICK = 4
 # Spawned flights depart 2-8 minutes ahead, so traffic is projected over that
 # window: departures add aircraft, planned arrivals remove them.
 LOOKAHEAD_MINUTES = 8
-MAX_TARGET = 300
+MAX_TARGET = 900
+# Applied to new and not-yet-departed flights without changing the existing
+# schedule signature stored in durable checkpoints.
+LIVE_ROUTE_SEPARATION_MINUTES = 60
 
 
 def validate_range(payload):
@@ -83,7 +85,7 @@ class TrafficRegulator:
         `departures` holds both: tuple keys are routes, string keys airports.
         """
         checks = (
-            (key, timedelta(minutes=ROUTE_SEPARATION_MINUTES)),
+            (key, timedelta(minutes=LIVE_ROUTE_SEPARATION_MINUTES)),
             (key[0], timedelta(minutes=AIRPORT_DEPARTURE_SPACING_MINUTES)),
         )
         return all(
@@ -104,6 +106,23 @@ class TrafficRegulator:
         next_tick = now + timedelta(seconds=engine.simulation_step_seconds)
         airborne, due, upcoming, landing, routes = self._scan(now, next_tick)
         self.airborne = airborne
+        # Recheck departures at the gate even if traffic regulation is off.
+        # Existing flights stay airborne; only not-yet-departed ones are held.
+        conflicting = []
+        seen_due = set()
+        spacing = timedelta(minutes=LIVE_ROUTE_SEPARATION_MINUTES)
+        for flight in sorted(due, key=lambda f: (f.actual_departure, f.flight_id)):
+            key = (flight.origin, flight.destination)
+            departure = _utc(flight.actual_departure)
+            previous = any(t < departure and departure - t < spacing for t in routes.get(key, []))
+            duplicate = (key, departure) in seen_due
+            if previous or duplicate:
+                conflicting.append(flight)
+            seen_due.add((key, departure))
+        if conflicting:
+            self._hold(conflicting, routes)
+            airborne, due, upcoming, landing, routes = self._scan(now, next_tick)
+            self.airborne = airborne
         if self.range is None:
             return
         low, high = self.range
@@ -156,7 +175,7 @@ class TrafficRegulator:
         for attempt in range(count * 10):
             if added >= count:
                 break
-            route = rng.choice(ROUTES)
+            route = rng.choice(TRAFFIC_ROUTES)
             departure = now + timedelta(minutes=rng.randint(2, 8))
             key = (route.origin, route.destination)
             if not self._clear(routes, key, departure):

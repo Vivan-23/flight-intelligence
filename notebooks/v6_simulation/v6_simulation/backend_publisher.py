@@ -60,6 +60,16 @@ class BackendPublisher:
                 flight, airline_id, origin_id, destination_id, route_id
             )
 
+    def catalogue_count(self, run_prefix: str) -> int:
+        """Count this run's persisted flights without loading its full roster."""
+        response = self.session.get(
+            f"{self.base_url}/api/flights",
+            params={"runPrefix": run_prefix, "page": 1, "pageSize": 1},
+            timeout=self.timeout_seconds,
+        )
+        response.raise_for_status()
+        return int(response.json()["totalCount"])
+
     def trim_observations_after(self, checkpoint_time: Any, run_prefix: str) -> Dict[str, Any]:
         """Discard this run's observations beyond the recovery checkpoint.
 

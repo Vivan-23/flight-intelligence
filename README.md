@@ -49,9 +49,14 @@ Training data is synthetic (`data/gold/synthetic/`), so the models reproduce gen
 
 ## Setup
 
-Requirements: Docker with Compose v2, an NVIDIA GPU with a CUDA 12.8-compatible driver available to Docker, and about 15 GB of free disk space.
+Requirements: Docker with Compose v2 and sufficient free disk space for images, the roughly 1 GB training dataset, and growing simulation data. The worker uses CPU-only PyTorch; no NVIDIA GPU is required.
 
-1. Place the model and data. The trained GRU checkpoint is `models/trajectory_gru_best.pt`. The worker also needs `train.parquet`, `validation.parquet` and `test.parquet` in `data/gold/synthetic/`. These datasets are separate from the source checkout. To generate a small illustrative dataset with Python 3.12 from the repository root, run:
+1. Restore the versioned training-data release asset. The trained GRU checkpoint is in `models/trajectory_gru_best.pt`; the release asset supplies the matching `train.parquet`, `validation.parquet` and `test.parquet` files. Install and sign in to the [GitHub CLI](https://cli.github.com/) once, then run:
+   ```powershell
+   gh auth login
+   .\scripts\restore_release_data.ps1
+   ```
+   This verifies the downloaded archive before extracting it. Then run `./scripts/bootstrap.ps1` to build the images, copy the data and model files into Docker volumes, and start the services. Existing populated volumes are preserved. For a small illustrative alternative that does not reproduce the calibrated release dataset, run:
    ```sh
    python -m pip install -r requirements.txt
    python scripts/build_demo_splits.py
@@ -61,10 +66,7 @@ Requirements: Docker with Compose v2, an NVIDIA GPU with a CUDA 12.8-compatible 
    ```sh
    cp .env.example .env
    ```
-3. Build and start:
-   ```sh
-   docker compose up -d --build
-   ```
+3. Run `./scripts/bootstrap.ps1` from PowerShell. A plain Compose start does not populate the data and model volumes on a new machine.
 4. Open:
    - Map: https://localhost
    - API reference: https://localhost/swagger
@@ -74,7 +76,7 @@ Requirements: Docker with Compose v2, an NVIDIA GPU with a CUDA 12.8-compatible 
 
 The local HTTPS certificate is self-signed, so the browser will show a certificate warning on first use. This is expected for local development.
 
-The first start takes a few minutes while the worker scans the training data and fits HGB. Later starts use a cache and resume from the checkpoint.
+The first start takes a few minutes while the worker scans the training data and fits HGB. On a fresh installation, a trusted release checkpoint is date-rebased to the machine's current UTC time, so the map begins with a populated world rather than a fixed December snapshot. Later starts use the local durable checkpoint and resume from exactly where that installation stopped. Set `SIMULATION_START_DATE=YYYY-MM-DD` in `.env` only when you deliberately want a fixed base date; doing so starts a deterministic fresh world instead of installing the release template.
 
 Stop with `docker compose stop` and resume with `docker compose start`. `docker compose down -v` deletes the database and the checkpoint.
 

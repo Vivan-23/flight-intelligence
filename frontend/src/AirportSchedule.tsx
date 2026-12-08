@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Airport, FlightView } from "./types";
-import { API_BASE_URL } from "./api";
+import { API_BASE_URL, airportTimetable, cachedAirportTimetable, type AirportTimetable } from "./api";
 import {airportWeather} from './airportWeather';
 type Weather = {
   events: { name?: string; day?: number; severity?: number }[];
@@ -24,12 +24,16 @@ export function AirportSchedule({
   flights,
   onClose,
   simulationTime,
+  runPrefix = "",
+  historyMode = false,
 }: {
   airport: Airport;
   airports: Record<string, Airport>;
   flights: FlightView[];
   onClose: () => void;
   simulationTime?: number;
+  runPrefix?: string;
+  historyMode?: boolean;
 }) {
   const [weather, setWeather] = useState<Weather | null>(null);
   const [weatherError, setWeatherError] = useState(false);
@@ -74,10 +78,36 @@ export function AirportSchedule({
   );
   const conditions=airportWeather(airport,simulationTime || latest);
   const [day, setDay] = useState(
-    latest ? new Date(latest).toISOString().slice(0, 10) : "",
+    simulationTime || latest ? new Date(simulationTime || latest).toISOString().slice(0, 10) : "",
   );
+  const [timetable, setTimetable] = useState<AirportTimetable | null>(null);
+  const [scheduleError, setScheduleError] = useState(false);
+  const [scheduleLoading, setScheduleLoading] = useState(false);
+  useEffect(() => {
+    if (!day && (simulationTime || latest)) setDay(new Date(simulationTime || latest).toISOString().slice(0, 10));
+  }, [day, simulationTime, latest]);
+  useEffect(() => {
+    if (historyMode || !day || !runPrefix) return;
+    let cancelled = false, busy = false;
+    const cached = cachedAirportTimetable(airport.icaoCode, day, runPrefix);
+    setTimetable(cached ?? null);
+    setScheduleLoading(!cached);
+    setScheduleError(false);
+    const load = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const data = await airportTimetable(airport.icaoCode, day, runPrefix, true);
+        if (!cancelled) { setTimetable(data); setScheduleError(false); }
+      } catch { if (!cancelled) setScheduleError(true); }
+      finally { busy = false; if (!cancelled) setScheduleLoading(false); }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 15000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [airport.icaoCode, day, runPrefix, historyMode]);
   const departure = direction === "departures";
-  const relevant = flights.filter(
+  const relevant = (historyMode ? flights : (departure ? timetable?.departures : timetable?.arrivals) ?? []).filter(
     (f) =>
       (departure ? f.originAirportIcao : f.destinationAirportIcao) ===
       airport.icaoCode,
@@ -214,9 +244,10 @@ export function AirportSchedule({
         />
       </label>
       <p className="note">
-        {rows.length} flights · Times are scheduled / adjusted, not confirmed
-        movements.
+        {`${(historyMode || timetable) ? `${rows.length} flights · ` : ""}Times are scheduled / adjusted, not confirmed movements.`}
       </p>
+      {!historyMode && (scheduleLoading || !day || !runPrefix) && <p role="status">Loading airport schedule…</p>}
+      {!historyMode && scheduleError && <p role="status">Schedule unavailable. Retrying…</p>}
       <div className="schedule-list">
         {rows.map((f) => {
           const code = departure
@@ -249,7 +280,7 @@ export function AirportSchedule({
             </article>
           );
         })}
-        {!rows.length && (
+        {!rows.length && (historyMode || (!scheduleLoading && !scheduleError && Boolean(timetable))) && (
           <p className="empty">No {direction} scheduled for this date.</p>
         )}
       </div>

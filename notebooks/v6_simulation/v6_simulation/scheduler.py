@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List
 import math
 
-from .config import AIRPORTS, ROUTES
+from .config import AIRPORTS, ROUTES, EXPANSION_ROUTES
 from .schemas import FlightInstance
 from .route_capacity import serialize_schedule
 
@@ -44,6 +44,41 @@ def _daily_frequency(route, traffic_multiplier):
 
 def _pick_airline(route_index, day, wave):
     return AIRLINES[(route_index + day + wave) % len(AIRLINES)]
+
+def build_expansion_schedule(start, *, days=7, prefix=""):
+    """Add repeatable future services without renumbering the saved schedule.
+
+    Each expansion route has one departure per UTC day. IDs depend only on
+    date and route, so restarting can safely merge the schedule again.
+    Departures are staggered over the day, and the live regulator enforces
+    departure spacing when they become due.
+    """
+    import hashlib
+    start = start.astimezone(timezone.utc)
+    midnight = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    tick_phase = timedelta(seconds=start.second % 10, microseconds=start.microsecond)
+    flights = []
+    for day in range(days):
+        day_start = midnight + timedelta(days=day)
+        for route in EXPANSION_ROUTES:
+            key = f"{day_start:%Y%m%d}-{route.route_id}"
+            value = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big")
+            departure = day_start + timedelta(minutes=value % 1440) + tick_phase
+            if departure <= start:
+                continue
+            arrival = departure + timedelta(minutes=_duration_minutes(route.distance_km))
+            code, _, model = AIRLINES[value % len(AIRLINES)]
+            flight_id = f"{prefix + '-' if prefix else ''}XS-{key}"
+            flights.append(FlightInstance(
+                flight_id=flight_id, base_flight_id=flight_id, week=1,
+                day_of_week=departure.isoweekday(), origin=route.origin,
+                destination=route.destination, scheduled_departure=departure,
+                scheduled_arrival=arrival, actual_departure=departure,
+                actual_arrival=arrival, status="SCHEDULED", airline=code,
+                flight_number=f"{code}{1000 + value % 9000}", aircraft_id="",
+                aircraft_model=model, distance_km=route.distance_km,
+                route_id=route.route_id))
+    return flights
 
 def _assign_aircraft(flights):
     # Deterministic greedy tail assignment with turnaround constraints.

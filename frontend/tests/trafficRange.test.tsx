@@ -6,7 +6,8 @@ describe('airborne traffic range',()=>{
  it('validates the range',()=>{
   expect(trafficRangeError(100,125)).toBeNull();
   expect(trafficRangeError(130,125)).toMatch(/greater/);
-  expect(trafficRangeError(10,400)).toMatch(/300/);
+  expect(trafficRangeError(10,900)).toBeNull();
+  expect(trafficRangeError(10,901)).toMatch(/900/);
   expect(trafficRangeError(-1,5)).toMatch(/0 or more/);
  });
  it('sends the chosen range',async()=>{
