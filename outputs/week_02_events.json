@@ -1,0 +1,260 @@
+[
+  {
+    "type": "CONGESTION",
+    "airport": "VOHS",
+    "day": 0,
+    "severity": 0.366
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VANP",
+    "day": 0,
+    "severity": 0.838
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VIAR",
+    "day": 0,
+    "severity": 0.881
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOPC",
+    "day": 0,
+    "severity": 0.67
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VIST",
+    "day": 0,
+    "severity": 0.682
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOHS",
+    "day": 1,
+    "severity": 0.831
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VECC",
+    "day": 1,
+    "severity": 0.577
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VAAU",
+    "day": 1,
+    "severity": 0.689
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VIST",
+    "day": 1,
+    "severity": 0.785
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VAAH",
+    "day": 2,
+    "severity": 0.867
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOCI",
+    "day": 2,
+    "severity": 0.867
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOGO",
+    "day": 2,
+    "severity": 0.737
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VGAH",
+    "day": 2,
+    "severity": 0.528
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VIBY",
+    "day": 2,
+    "severity": 0.678
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOCI",
+    "day": 3,
+    "severity": 0.825
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VIAR",
+    "day": 3,
+    "severity": 0.68
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VECC",
+    "day": 4,
+    "severity": 0.59
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VEPT",
+    "day": 4,
+    "severity": 0.416
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VGAH",
+    "day": 4,
+    "severity": 0.567
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VNSG",
+    "day": 4,
+    "severity": 0.687
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOPC",
+    "day": 4,
+    "severity": 0.442
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VAAH",
+    "day": 5,
+    "severity": 0.801
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VANP",
+    "day": 5,
+    "severity": 0.891
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VEPT",
+    "day": 5,
+    "severity": 0.43
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOPC",
+    "day": 5,
+    "severity": 0.865
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VEPT",
+    "day": 6,
+    "severity": 0.642
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOBG",
+    "day": 6,
+    "severity": 0.944
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VAAU",
+    "day": 6,
+    "severity": 0.448
+  },
+  {
+    "type": "CONGESTION",
+    "airport": "VOPC",
+    "day": 6,
+    "severity": 0.422
+  },
+  {
+    "type": "WEATHER",
+    "name": "THUNDERSTORM",
+    "airport": "VEPT",
+    "day": 2,
+    "severity": 0.341
+  },
+  {
+    "type": "WEATHER",
+    "name": "FOG",
+    "airport": "VEBS",
+    "day": 5,
+    "severity": 0.351
+  },
+  {
+    "type": "OPERATIONAL",
+    "name": "ATC_FLOW_RESTRICTION",
+    "airport": "VOBG",
+    "day": 5,
+    "severity": 0.569
+  },
+  {
+    "type": "OPERATIONAL",
+    "name": "RUNWAY_MAINTENANCE",
+    "airport": "VOMM",
+    "day": 6,
+    "severity": 0.271
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-01-013-2"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-03-024-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-03-061-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-04-027-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-05-014-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-05-015-2"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-05-031-2"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-05-037-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-06-010-2"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-06-014-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-06-049-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-07-019-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-07-034-1"
+  },
+  {
+    "type": "CANCELLATION",
+    "flight_id": "V6-W02-V6B-07-052-1"
+  }
+]

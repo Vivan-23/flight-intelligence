@@ -1,0 +1,32 @@
+{
+  "week": 2,
+  "seed": 42,
+  "v5_notebook": "C:\\Users\\vivan\\OneDrive\\Desktop\\Projects\\flight-intelligence\\notebooks\\trajectory_generation_v5_realtime_live.ipynb",
+  "requested_flights": 2,
+  "v6_flights": 1204,
+  "cancelled": 47,
+  "v5_attempted": 2,
+  "v5_success": 0,
+  "v5_failed": 2,
+  "flights": [
+    {
+      "flight_id": "V6-W02-V6B-01-081-1",
+      "origin": "VIDP",
+      "destination": "VERC",
+      "status": "SCHEDULED",
+      "delay_minutes": 0,
+      "error": "AcceleratorError: CUDA error: unknown error\nSearch for `cudaErrorUnknown' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.\nCUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.\nFor debugging consider passing CUDA_LAUNCH_BLOCKING=1\nCompile with `TORCH_USE_CUDA_DSA` to enable device-side assertions.\n",
+      "elapsed_seconds": 0.149
+    },
+    {
+      "flight_id": "V6-W02-V6B-01-057-1",
+      "origin": "VEGT",
+      "destination": "VISR",
+      "status": "SCHEDULED",
+      "delay_minutes": 0,
+      "error": "AcceleratorError: CUDA error: unknown error\nSearch for `cudaErrorUnknown' in https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html for more information.\nCUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.\nFor debugging consider passing CUDA_LAUNCH_BLOCKING=1\nCompile with `TORCH_USE_CUDA_DSA` to enable device-side assertions.\n",
+      "elapsed_seconds": 0.025
+    }
+  ],
+  "total_v5_seconds": 0.174
+}

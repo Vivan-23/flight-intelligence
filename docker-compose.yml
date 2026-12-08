@@ -1,0 +1,98 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    # A fixed hostname keeps the node name stable, so durable queues and
+    # messages stored in rabbitmq_data survive container replacement.
+    hostname: flight-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: flightintelligence
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-flightintelligence_dev}
+    ports:
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  database:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: flight_intelligence
+      POSTGRES_USER: flightintelligence
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flightintelligence_dev}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flightintelligence -d flight_intelligence"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: .
+      dockerfile: FlightIntelligenceBackend/FlightIntelligenceBackend/Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__FlightIntelligenceDb: Host=database;Port=5432;Database=flight_intelligence;Username=flightintelligence;Password=${POSTGRES_PASSWORD:-flightintelligence_dev}
+      RabbitMq__Uri: amqp://flightintelligence:${RABBITMQ_PASSWORD:-flightintelligence_dev}@rabbitmq:5672/%2F
+    depends_on:
+      database:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:5173:80"
+
+  simulation:
+    gpus: all
+    environment:
+      FLIGHT_INTELLIGENCE_ROOT: /app
+      BACKEND_URL: http://api:8080
+      RABBITMQ_URL: amqp://flightintelligence:${RABBITMQ_PASSWORD:-flightintelligence_dev}@rabbitmq:5672/%2F
+      CUDA_VISIBLE_DEVICES: "0"
+      FLIGHT_CHECKPOINT_PATH: /app/state/checkpoint.pkl
+      FLIGHT_CHECKPOINT_REQUIRED: ${FLIGHT_CHECKPOINT_REQUIRED:-0}
+      # Derived normalization, tabular sample and fitted HGB models are cached
+      # here so restarts skip the full training-split scan and refit.
+      FLIGHT_MODEL_CACHE_DIR: /app/state/model_cache
+    build:
+      context: .
+      dockerfile: notebooks/v6_simulation/Dockerfile
+    command: ["--week", "2", "--start-date", "2026-12-07", "--traffic-multiplier", "6", "--run-prefix", "AUTO", "--realtime-ticks", "0"]
+    depends_on:
+      api:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data:ro
+      - ./models:/app/models:ro
+      - simulation_state:/app/state
+      # Development: use the current V6 worker code without rebuilding the
+      # multi-gigabyte CUDA image after every Python-only change.
+      - ./notebooks/v6_simulation:/app/notebooks/v6_simulation:ro
+    # Resume from the durable checkpoint after a crash. A normal compose stop
+    # remains stopped, so this cannot create an intentional restart loop.
+    restart: on-failure
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+  simulation_state:

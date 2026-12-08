@@ -1,0 +1,66 @@
+{
+  "guidance_model_sensitivity": [
+    {
+      "phase": "enroute",
+      "max_state_difference": 0.0
+    },
+    {
+      "phase": "approach",
+      "max_state_difference": 0.0
+    },
+    {
+      "phase": "arrival",
+      "max_state_difference": 0.0
+    }
+  ],
+  "seed": {
+    "rows": 30,
+    "interval_seconds": [
+      10.0
+    ],
+    "repeatable": true,
+    "max_vertical_integration_error_ft": 4.547473508864641e-13,
+    "max_acceleration_error_kt_per_sec": 1.1379786002407855e-15,
+    "final_altitude_ft": 7263.310185185183
+  },
+  "splits": {
+    "train": {
+      "rows": 4679549,
+      "trajectories": 7000,
+      "interval_seconds": {
+        "0.0": 7000,
+        "20.0": 4672549
+      },
+      "sources": {
+        "synthetic": 4679549
+      }
+    },
+    "validation": {
+      "rows": 997352,
+      "trajectories": 1500,
+      "interval_seconds": {
+        "0.0": 1500,
+        "20.0": 995852
+      },
+      "sources": {
+        "synthetic": 997352
+      }
+    },
+    "test": {
+      "rows": 1006999,
+      "trajectories": 1500,
+      "interval_seconds": {
+        "0.0": 1500,
+        "20.0": 1005499
+      },
+      "sources": {
+        "synthetic": 1006999
+      }
+    },
+    "trajectory_overlap": {
+      "train/validation": 0,
+      "train/test": 0,
+      "validation/test": 0
+    }
+  }
+}

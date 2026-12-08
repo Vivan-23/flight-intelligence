@@ -1,0 +1,26 @@
+{
+  "week": 1,
+  "seed": 42,
+  "v5_notebook": "C:\\Users\\vivan\\OneDrive\\Desktop\\Projects\\flight-intelligence\\notebooks\\trajectory_generation_v5_multimodel_time_improved.ipynb",
+  "requested_flights": 1,
+  "v6_flights": 630,
+  "cancelled": 0,
+  "v5_attempted": 1,
+  "v5_success": 1,
+  "v5_failed": 0,
+  "flights": [
+    {
+      "flight_id": "V6B-01-001-1",
+      "origin": "VIDP",
+      "destination": "VABB",
+      "status": "SCHEDULED",
+      "delay_minutes": 0,
+      "points": 436,
+      "reached_destination": true,
+      "elapsed_seconds": 57.38,
+      "trajectory_file": "V6B-01-001-1_trajectory.csv",
+      "seed_file": "V6B-01-001-1_seed.csv"
+    }
+  ],
+  "total_v5_seconds": 57.409
+}
