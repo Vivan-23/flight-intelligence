@@ -58,6 +58,7 @@ export function useSimulationClock(pollMs=5000,tickMs=250){
   const [prefix,setPrefix]=useState('');
   const [now,setNow]=useState(0);
   const [online,setOnline]=useState(false);
+  const [airborne,setAirborne]=useState<number|null>(null);
   const clock=useRef<ClockState>({anchor:null,rate:DEFAULT_RATE,online:false});
   useEffect(()=>{
     let active=true;
@@ -66,6 +67,7 @@ export function useSimulationClock(pollMs=5000,tickMs=250){
         const r=await fetch(API_BASE_URL+'/api/simulation-control/status',{signal:AbortSignal.timeout(5000)});
         if(!r.ok||!active)return;
         const run=await r.json();
+        setAirborne(typeof run.airborne==='number' ? run.airborne : null);
         if(run.flightPrefix)setPrefix(run.flightPrefix);
         // simulationTime was true at heartbeatAt (the worker's report), not
         // now; anchoring to heartbeatAt keeps the clock right between reports.
@@ -85,5 +87,5 @@ export function useSimulationClock(pollMs=5000,tickMs=250){
     const tick=setInterval(()=>setNow(previous=>monotonic(previous,clockNow(clock.current,Date.now()))),tickMs);
     return()=>{active=false;clearInterval(poll);clearInterval(tick)};
   },[pollMs,tickMs]);
-  return {prefix,now,online};
+  return {prefix,now,online,airborne};
 }

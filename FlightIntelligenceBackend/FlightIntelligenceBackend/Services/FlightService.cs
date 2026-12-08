@@ -234,7 +234,7 @@ public class FlightService : IFlightService
         return GetAllAsync(destinationAirportId: airportId, page: page, pageSize: pageSize, ct: ct);
     }
 
-    private static FlightResponseDto MapToResponseDto(Flight f) => new()
+    internal static FlightResponseDto MapToResponseDto(Flight f) => new()
     {
         FlightId = f.FlightId,
         ScheduleId = f.ScheduleId,

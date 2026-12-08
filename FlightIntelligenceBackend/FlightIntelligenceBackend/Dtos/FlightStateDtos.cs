@@ -66,3 +66,14 @@ public class FlightStateResponseDto
     public decimal? TurnRateDegPerSec { get; set; }
     public string Phase { get; set; } = string.Empty;
 }
+
+/// <summary>
+/// The small, current-only dataset needed to draw the live map.  This avoids
+/// making the dashboard download completed and future scheduled flights.
+/// </summary>
+public class LiveFlightSnapshotResponseDto
+{
+    public DateTimeOffset? AsOfUtc { get; set; }
+    public IReadOnlyList<FlightResponseDto> Flights { get; set; } = [];
+    public IReadOnlyList<FlightStateResponseDto> States { get; set; } = [];
+}

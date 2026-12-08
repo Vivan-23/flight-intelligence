@@ -22,7 +22,7 @@ public sealed class SimulationControlController : ControllerBase
         int? TrafficMin = null, int? TrafficMax = null, int? Airborne = null);
     public sealed record FlightTimeChange(string FlightId, string Status, DateTimeOffset Departure, DateTimeOffset Arrival, int DelayMinutes);
     public sealed record FlightTimes(Guid RunId, List<FlightTimeChange> Changes);
-    public const int MaxTrafficTarget = 300;
+    public const int MaxTrafficTarget = 900;
     public sealed record ControlRequest(string Kind, JsonElement Payload);
     public sealed record Result(Guid RunId, string Status, string? Message);
 

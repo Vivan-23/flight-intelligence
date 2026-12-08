@@ -157,6 +157,73 @@ INTERNATIONAL_AIRPORT_ROWS = [
     ("CYYZ", "Toronto Pearson", 43.6777, -79.6248, "CA", "America/Toronto"),
     ("HKJK", "Nairobi Jomo Kenyatta", -1.3192, 36.9278, "KE", "Africa/Nairobi"),
 ]
+
+# Added separately from the original schedule so existing checkpoint route
+# identifiers and the saved world remain unchanged. New traffic-control flights
+# can use these airports immediately after the worker reloads.
+INTERNATIONAL_EXPANSION_ROWS = [
+    ("EDDM", "Munich International", 48.3538, 11.7861, "DE", "Europe/Berlin"),
+    ("LSZH", "Zurich Airport", 47.4647, 8.54917, "CH", "Europe/Zurich"),
+    ("LIRF", "Rome Fiumicino", 41.8045, 12.2508, "IT", "Europe/Rome"),
+    ("LEMD", "Madrid Barajas", 40.4936, -3.56676, "ES", "Europe/Madrid"),
+    ("LPPT", "Lisbon Airport", 38.7813, -9.13592, "PT", "Europe/Lisbon"),
+    ("LOWW", "Vienna International", 48.1103, 16.5697, "AT", "Europe/Vienna"),
+    ("EBBR", "Brussels Airport", 50.5405, 4.2904, "BE", "Europe/Brussels"),
+    ("EKCH", "Copenhagen Airport", 55.6179, 12.656, "DK", "Europe/Copenhagen"),
+    ("ENGM", "Oslo Gardermoen", 60.1939, 11.1004, "NO", "Europe/Oslo"),
+    ("ESSA", "Stockholm Arlanda", 59.6519, 17.9186, "SE", "Europe/Stockholm"),
+    ("EFHK", "Helsinki Vantaa", 60.3172, 24.9633, "FI", "Europe/Helsinki"),
+    ("HECA", "Cairo International", 30.1219, 31.4056, "EG", "Africa/Cairo"),
+    ("HAAB", "Addis Ababa Bole", 8.97789, 38.7993, "ET", "Africa/Addis_Ababa"),
+    ("FAOR", "Johannesburg OR Tambo", -26.13367, 28.24233, "ZA", "Africa/Johannesburg"),
+    ("RJAA", "Tokyo Narita", 35.7647, 140.386, "JP", "Asia/Tokyo"),
+    ("RPLL", "Manila Ninoy Aquino", 14.5086, 121.02, "PH", "Asia/Manila"),
+    ("VVTS", "Ho Chi Minh City Tan Son Nhat", 10.8188, 106.652, "VN", "Asia/Ho_Chi_Minh"),
+    ("VVNB", "Hanoi Noi Bai", 21.2212, 105.807, "VN", "Asia/Ho_Chi_Minh"),
+    ("ZBAA", "Beijing Capital", 40.0801, 116.585, "CN", "Asia/Shanghai"),
+    ("ZGGG", "Guangzhou Baiyun", 23.3924, 113.299, "CN", "Asia/Shanghai"),
+    ("YMML", "Melbourne Airport", -37.6733, 144.843, "AU", "Australia/Melbourne"),
+    ("NZAA", "Auckland Airport", -37.0081, 174.79201, "NZ", "Pacific/Auckland"),
+    ("KORD", "Chicago O'Hare", 41.97694, -87.90815, "US", "America/Chicago"),
+    ("KLAX", "Los Angeles International", 33.942496, -118.408049, "US", "America/Los_Angeles"),
+    ("CYVR", "Vancouver International", 49.1939, -123.184, "CA", "America/Vancouver"),
+    ("EPWA", "Warsaw Chopin", 52.1657, 20.9671, "PL", "Europe/Warsaw"),
+    ("LKPR", "Prague Vaclav Havel", 50.1008, 14.26, "CZ", "Europe/Prague"),
+    ("LGAV", "Athens International", 37.9364, 23.9445, "GR", "Europe/Athens"),
+    ("FACT", "Cape Town International", -33.9648, 18.6017, "ZA", "Africa/Johannesburg"),
+    ("GMMN", "Casablanca Mohammed V", 33.3675, -7.58997, "MA", "Africa/Casablanca"),
+    ("DNMM", "Lagos Murtala Muhammed", 6.57737, 3.32116, "NG", "Africa/Lagos"),
+    ("EIDW", "Dublin Airport", 53.4213, -6.27007, "IE", "Europe/Dublin"),
+    ("EDDB", "Berlin Brandenburg", 52.36217, 13.50067, "DE", "Europe/Berlin"),
+    ("LSGG", "Geneva Airport", 46.2381, 6.10895, "CH", "Europe/Zurich"),
+    ("UUEE", "Moscow Sheremetyevo", 55.9726, 37.4146, "RU", "Europe/Moscow"),
+    ("UAAA", "Almaty International", 43.3521, 77.0405, "KZ", "Asia/Almaty"),
+    ("UBBB", "Baku Heydar Aliyev", 40.4675, 50.0467, "AZ", "Asia/Baku"),
+    ("UGTB", "Tbilisi International", 41.6692, 44.9547, "GE", "Asia/Tbilisi"),
+    ("OJAI", "Amman Queen Alia", 31.7226, 35.9932, "JO", "Asia/Amman"),
+    ("FIMP", "Mauritius Sir Seewoosagur Ramgoolam", -20.4302, 57.6836, "MU", "Indian/Mauritius"),
+    ("HTDA", "Dar es Salaam Julius Nyerere", -6.87811, 39.2026, "TZ", "Africa/Dar_es_Salaam"),
+    ("RCTP", "Taipei Taoyuan", 25.0777, 121.233, "TW", "Asia/Taipei"),
+    ("VYYY", "Yangon International", 16.9073, 96.1332, "MM", "Asia/Yangon"),
+    ("VMMC", "Macau International", 22.1496, 113.592, "MO", "Asia/Macau"),
+    ("RJBB", "Osaka Kansai", 34.4273, 135.244, "JP", "Asia/Tokyo"),
+    ("YBBN", "Brisbane Airport", -27.3842, 153.117, "AU", "Australia/Brisbane"),
+    ("YPPH", "Perth Airport", -31.9403, 115.967, "AU", "Australia/Perth"),
+    ("KIAD", "Washington Dulles", 38.947456, -77.459929, "US", "America/New_York"),
+    ("KSEA", "Seattle Tacoma", 47.449889, -122.311778, "US", "America/Los_Angeles"),
+    ("CYUL", "Montreal Trudeau", 45.4706, -73.7408, "CA", "America/Toronto"),
+    # Latin America: airport positions and local time zones from airportsdata.
+    ("SBGR", "Sao Paulo Guarulhos", -23.43556, -46.47306, "BR", "America/Sao_Paulo"),
+    ("SBGL", "Rio de Janeiro Galeao", -22.81, -43.25056, "BR", "America/Sao_Paulo"),
+    ("SAEZ", "Buenos Aires Ezeiza", -34.8222, -58.5358, "AR", "America/Argentina/Buenos_Aires"),
+    ("SCEL", "Santiago International", -33.393, -70.7858, "CL", "America/Santiago"),
+    ("SKBO", "Bogota El Dorado", 4.70159, -74.1469, "CO", "America/Bogota"),
+    ("SPJC", "Lima Jorge Chavez", -12.0219, -77.1143, "PE", "America/Lima"),
+    ("SEQM", "Quito Mariscal Sucre", -0.12917, -78.3575, "EC", "America/Guayaquil"),
+    ("MMMX", "Mexico City International", 19.4363, -99.0721, "MX", "America/Mexico_City"),
+    ("MPTO", "Panama City Tocumen", 9.07136, -79.3835, "PA", "America/Panama"),
+    ("SUMU", "Montevideo Carrasco", -34.8384, -56.0308, "UY", "America/Montevideo"),
+]
 # Original international airports keep their first hub (alternating VABB/VIDP);
 # every airport below also gets these India links. Every international route
 # has an Indian endpoint: no foreign-to-foreign services are simulated.
@@ -173,7 +240,7 @@ INTERNATIONAL_LINKS = {
     "KSFO": ["VOBL", "VIDP"], "CYYZ": ["VIDP", "VABB"], "HKJK": ["VABB", "VIDP"],
 }
 ORIGINAL_INTERNATIONAL_COUNT = 12
-for _code, _name, _lat, _lon, _country, _timezone in INTERNATIONAL_AIRPORT_ROWS:
+for _code, _name, _lat, _lon, _country, _timezone in INTERNATIONAL_AIRPORT_ROWS + INTERNATIONAL_EXPANSION_ROWS:
     AIRPORTS[_code] = Airport(_code, _name, _lat, _lon, _country, 20, _timezone)
 
 # Directed trunk + regional network. The scheduler uses these as recurring services.
@@ -245,5 +312,16 @@ for i,(o,d) in enumerate(ROUTE_PAIRS,1):
     dist=_haversine(AIRPORTS[o],AIRPORTS[d])
     freq=2 if dist > 700 else 1
     ROUTES.append(Route(f"R{i:03d}",o,d,round(dist,1),freq,freq))
+
+# These routes are for newly spawned traffic, leaving the checkpoint's existing
+# deterministic route count and IDs untouched. Every connection includes India.
+EXPANSION_ROUTES: List[Route] = []
+for _code, *_ in INTERNATIONAL_EXPANSION_ROWS:
+    for _hub in ("VIDP", "VABB"):
+        for _origin, _destination in ((_hub, _code), (_code, _hub)):
+            EXPANSION_ROUTES.append(Route(
+                f"X{len(EXPANSION_ROUTES)+1:03d}", _origin, _destination,
+                round(_haversine(AIRPORTS[_origin], AIRPORTS[_destination]), 1), 1, 1))
+TRAFFIC_ROUTES = ROUTES + EXPANSION_ROUTES
 
 DEFAULT_CONFIG = V6Config()

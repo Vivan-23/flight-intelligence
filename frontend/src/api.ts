@@ -47,6 +47,40 @@ export type CoveredPoint = {
   groundSpeedKt?: number | null;
   verticalRateFpm?: number | null;
 };
+export type LiveFlightSnapshot = {
+  asOfUtc: string | null;
+  flights: Flight[];
+  states: FlightState[];
+};
+export type AirportTimetable = { departures: Flight[]; arrivals: Flight[] };
+type TimetableEntry = { data: AirportTimetable; fetchedAt: number };
+const timetableCache = new Map<string, TimetableEntry>();
+const timetableRequests = new Map<string, Promise<AirportTimetable>>();
+const timetableKey = (icao: string, date: string, prefix: string) => `${prefix}|${icao}|${date}`;
+export function cachedAirportTimetable(icao: string, date: string, prefix: string) {
+  return timetableCache.get(timetableKey(icao, date, prefix))?.data;
+}
+export function airportTimetable(icao: string, date: string, prefix: string, refresh = false): Promise<AirportTimetable> {
+  const key = timetableKey(icao, date, prefix);
+  const cached = timetableCache.get(key);
+  if (!refresh && cached && Date.now() - cached.fetchedAt < 120_000) return Promise.resolve(cached.data);
+  const pending = timetableRequests.get(key);
+  if (pending) return pending;
+  const params = new URLSearchParams({date, runPrefix: prefix});
+  const request = get<AirportTimetable>(`/api/flights/airport-schedule/${encodeURIComponent(icao)}?${params}`)
+    .then(data => {
+      timetableCache.delete(key);
+      timetableCache.set(key, {data, fetchedAt: Date.now()});
+      if (timetableCache.size > 500) {
+        const oldest = timetableCache.keys().next().value;
+        if (oldest) timetableCache.delete(oldest);
+      }
+      return data;
+    })
+    .finally(() => timetableRequests.delete(key));
+  timetableRequests.set(key, request);
+  return request;
+}
 export const api = {
   flight: (id: string) => get<Flight>(`/api/flights/${encodeURIComponent(id)}`),
   state: async (id: string) => {
@@ -65,6 +99,8 @@ export const api = {
     ),
   listFlights: (runPrefix?: string) => getAllPages<Flight>("/api/flights", runPrefix),
   listFlightStates: (runPrefix?: string) => getAllPages<FlightState>("/api/flight-states", runPrefix),
+  liveSnapshot: (runPrefix?: string) =>
+    get<LiveFlightSnapshot>(`/api/flight-states/live-snapshot${runPrefix ? `?runPrefix=${encodeURIComponent(runPrefix)}` : ""}`),
   listAirports: () => getAllPages<Airport>("/api/airports"),
 };
 export { API_BASE_URL };

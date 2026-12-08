@@ -12,7 +12,7 @@ type Status = {
   trafficMax?: number | null;
   airborne?: number | null;
 };
-export const MAX_TRAFFIC_TARGET = 300;
+export const MAX_TRAFFIC_TARGET = 900;
 /** Validation shared by the form and its tests. */
 export function trafficRangeError(min: number, max: number): string | null {
   if (!Number.isInteger(min) || !Number.isInteger(max)) return "Use whole numbers.";
@@ -138,11 +138,13 @@ export function SimulationControlPanel({
   airports,
   onClose,
   onApplied,
+  airborne,
 }: {
   flights: Flight[];
   airports: Record<string, Airport>;
   onClose: () => void;
   onApplied: () => void;
+  airborne: number | null;
 }) {
   const seen = useRef(new Set<string>());
   const [controlAirports, setControlAirports] = useState<
@@ -339,7 +341,7 @@ export function SimulationControlPanel({
         replayed.
       </p>
       <TrafficRangeCard
-        status={status}
+        status={{ ...status, airborne }}
         send={async (payload) => {
           try {
             await request("/commands", {

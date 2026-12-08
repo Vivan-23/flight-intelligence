@@ -23,6 +23,7 @@ export function useFlightData(flightId?: string) {
     let active = true,
       loadingSnapshot = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let unknownFlightRefreshTimer: ReturnType<typeof setTimeout> | undefined;
     let pending: FlightState[] = [];
     const known = new Set<string>();
     const updateStatus = (value: RealtimeStatus) => {
@@ -39,13 +40,13 @@ export function useFlightData(flightId?: string) {
             if (response.ok) runPrefix = (await response.json()).flightPrefix || undefined;
           } catch { /* Fall back to the unfiltered snapshot if controls are unavailable. */ }
         }
-        const [roster, snapshot, airportList] = await Promise.all([
-          flightId ? api.flight(flightId).then((f) => [f]) : api.listFlights(runPrefix),
+        const [dashboardSnapshot, airportList] = await Promise.all([
           flightId
-            ? api.state(flightId).then((s) => (s ? [s] : []))
-            : api.listFlightStates(runPrefix),
+            ? Promise.all([api.flight(flightId).then((f) => [f]), api.state(flightId).then((s) => (s ? [s] : []))])
+            : api.liveSnapshot(runPrefix).then((snapshot) => [snapshot.flights, snapshot.states] as const),
           api.listAirports(),
         ]);
+        const [roster, snapshot] = dashboardSnapshot;
         if (!active) return;
         setFlights(roster);
         roster.forEach((f) => known.add(f.flightId));
@@ -68,7 +69,17 @@ export function useFlightData(flightId?: string) {
         if (!active || (flightId && state.flightId !== flightId)) return;
         pending.push(state);
         setLastReceived(Date.now());
-        if (!known.has(state.flightId)) void load();
+        if (!known.has(state.flightId)) {
+          // One state event can arrive for each new departure. Batch their
+          // metadata refresh instead of launching a full request per event.
+          known.add(state.flightId);
+          if (!unknownFlightRefreshTimer) {
+            unknownFlightRefreshTimer = setTimeout(() => {
+              unknownFlightRefreshTimer = undefined;
+              void load();
+            }, 500);
+          }
+        }
       },
       onStatus: updateStatus,
       onReconnect: () => {
@@ -106,6 +117,7 @@ export function useFlightData(flightId?: string) {
       pending = [];
       clearInterval(flush);
       clearTimeout(retryTimer);
+      clearTimeout(unknownFlightRefreshTimer);
       void connection.stop();
     };
   }, [flightId, generation]);

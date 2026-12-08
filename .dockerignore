@@ -5,6 +5,7 @@
 frontend/dist
 **/.vs
 .venv
+.venv-cpu
 __pycache__
 **/__pycache__
 **/*.pyc
